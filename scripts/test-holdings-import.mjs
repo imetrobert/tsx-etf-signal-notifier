@@ -254,6 +254,28 @@ console.log('\nManulife statement — cost basis')
   check('ws: a TFSA statement maps to TFSA', parseWealthsimpleLines(ws.map(l => l.replace('Non-Registered Cash', 'TFSA'))).accounts[0].accountType, 'TFSA')
   check('ws: an RESP statement is not tracked', parseWealthsimpleLines(ws.map(l => l.replace('Non-Registered Cash', 'RESP'))).accounts.length, 0)
 
+  // Registered-account statement (fake figures, layout as printed): wrapped names, units on loan, USD wrapped under the price.
+  const rg = [
+    'Account No. Owner Statement Period', 'AB1XY2Z99CAD Test Owner 2026-10-01 - 2026-10-31',
+    'Order Execution Only RRSP Account', 'Portfolio Assets',
+    'Symbol Total Segregated Quantity on Market Market Book',
+    'Canadian Equities and Alternatives',
+    'BlackRock Canada iShares Core MSCI All XAW 207.6856 207.6856 0.0000 $57.31 CAD $11,900.00 CAD $10,552.54 CAD',
+    'Country Wrld ex Canada Ind ETF CAD CAD CAD',
+    'iShares Core Balanced ETF Portfolio XBAL 890.0502 880.0502 10.0000 $35.80 CAD $31,865.79 CAD $28,066.52 CAD',
+    'CAD CAD CAD',
+    'US Equities and Alternatives',
+    'Rockwell Automation Inc. ROK 20.0126 20.0126 0.0000 $435.42 $8,713.88 USD $8,612.32 USD',
+    'USD',
+    '*Book Cost - the total amount paid', 'Stock Lending', 'Symbol $CAD $USD $CAD $USD', 'XBAL $357.90 $0.00 $357.90 $0.00',
+  ]
+  const rr = parseWealthsimpleLines(rg.concat(['Wealthsimple Investments Inc.']))
+  const rp = rr.accounts[0].positions
+  check('ws registered: RRSP, three holdings (stock lending table ignored)', [rr.accounts[0].accountType, rp.length], ['RRSP', 3])
+  check('ws registered: wrapped name rejoined', rp[0].name, 'BlackRock Canada iShares Core MSCI All Country Wrld ex Canada Ind ETF')
+  check('ws registered: units on loan still count (total quantity)', [rp[1].symbol, rp[1].quantity, rp[1].marketValue], ['XBAL', 890.0502, 31865.79])
+  check('ws registered: US holding is USD', [rp[2].ticker, rp[2].currency, rp[2].marketValue, rp[2].cost], ['ROK', 'USD', 8713.88, 8612.32])
+
   const idx = buildCostIndex(r)
   check('same fund in two accounts stays separate', [
     idx.get('RRSP|' + normalizeFundName('FDLTY INSIG CL SR F -NL')).cost,
