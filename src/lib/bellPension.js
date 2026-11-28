@@ -173,8 +173,10 @@ export function pensionMetrics(snapshot, now = new Date()) {
   const earnings = sum('earnings')
   const opening = sum('opening')
 
-  const start = snapshot.periodStart ? new Date(`${snapshot.periodStart}T12:00:00`) : null
-  const end = new Date(`${snapshot.snapshotDate}T12:00:00`)
+  // UTC noon, not local noon: a period that crosses the spring or autumn clock change is
+  // then a whole number of days in every timezone (local time made it an hour short).
+  const start = snapshot.periodStart ? new Date(`${snapshot.periodStart}T12:00:00Z`) : null
+  const end = new Date(`${snapshot.snapshotDate}T12:00:00Z`)
   const years = start && end > start ? (end - start) / (365.25 * DAY) : null
 
   // Contributions cover the period shown, so a year's worth is that scaled up.
@@ -200,6 +202,6 @@ export function pensionMetrics(snapshot, now = new Date()) {
     totalUnits: types.length && types.every(t => t.units > 0) ? Math.round(types.reduce((s, t) => s + t.units, 0) * 10000) / 10000 : null,
     unitPrice: types.length && types.every(t => t.units > 0)
       ? Math.round((totalValue / types.reduce((s, t) => s + t.units, 0)) * 10000) / 10000 : null,
-    ageDays: Math.floor((now - end) / DAY),
+    ageDays: Math.floor((now - new Date(`${snapshot.snapshotDate}T12:00:00`)) / DAY), // age is judged in the viewer's own clock
   }
 }
