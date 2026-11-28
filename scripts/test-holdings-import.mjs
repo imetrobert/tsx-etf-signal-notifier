@@ -11,6 +11,7 @@ import {
   rollForwardCost, planCost,
 } from '../src/lib/funds.js'
 import { parseStatementLines, buildCostIndex, statementToExportAccounts } from '../src/lib/statementCost.js'
+import { parseWealthsimpleLines, isWealthsimpleStatement } from '../src/lib/wsStatement.js'
 import { buildPlannerExport } from '../src/lib/plannerExport.js'
 import { monthlyReturns, portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor, PROXY_OVERRIDES } from '../src/lib/fundProxies.js'
@@ -219,6 +220,61 @@ console.log('\nManulife statement — cost basis')
   const ex = statementToExportAccounts(r)
   check('statement as export accounts', ex.map(a => [a.accountType, a.positions.length]), [['NON_REG', 2], ['RRSP', 2], ['TFSA', 1]])
   check('export position carries value and no ticker', [ex[0].positions[0].marketValue, ex[0].positions[0].ticker, ex[0].positions[0].currency], [12891.65, '', 'CAD'])
+
+  // Wealthsimple statement PDF (fake figures; layout as printed: one account per statement).
+  const ws = [
+    'ORDER EXECUTION ONLY ACCOUNT', 'All figures in $CAD unless otherwise specified',
+    'Account No. Owner Statement Period', 'AB1XY2Z00CAD Test Owner 2026-10-01 - 2026-10-31',
+    'Order Execution Only Non-Registered Cash Account',
+    'Portfolio Assets',
+    'Symbol Total Segregated Quantity on Market Market Book', 'Quantity Quantity Loan Price* ($) Value* ($) Cost* ($)',
+    'Canadian Equities and Alternatives',
+    'Fortis Inc. FTS 1.0673 1.0673 0.0000 $81.38 CAD $86.86 CAD $77.04 CAD',
+    'Global X Nasdaq-100 Index Corporate HXQ 124.3021 124.3021 0.0000 $50.00 $6,215.11 $5,000.50',
+    'Class ETF CAD CAD CAD',
+    'Global X S&P 500 Index Corporate Class HXS 66.0000 66.0000 0.0000 $100.00 CAD $6,600.00 CAD $6,000.00 CAD',
+    'ETF',
+    'US Equities and Alternatives',
+    'Take-Two Interactive Software Inc. TTWO 1.0000 1.0000 0.0000 $190.00 $190.00 $150.25',
+    'USD USD USD',
+    '*Book Cost - the total amount paid to purchase a security',
+    'Stock Lending', 'No stock lending activity for this period',
+  ]
+  check('recognised as Wealthsimple', isWealthsimpleStatement(ws.concat(['Wealthsimple Investments Inc.'])), true)
+  check('a Manulife statement is not', isWealthsimpleStatement(['Statement of Account', 'Cash (CAD) - AB1-00XX-A']), false)
+  const wr = parseWealthsimpleLines(ws)
+  check('ws: date and account type', [wr.statementDate, wr.accounts[0].accountType], ['2026-10-31', 'NON_REG'])
+  const wp = wr.accounts[0].positions
+  check('ws: four holdings', wp.map(p => p.name), ['Fortis Inc.', 'Global X Nasdaq-100 Index Corporate Class ETF', 'Global X S&P 500 Index Corporate Class ETF', 'Take-Two Interactive Software Inc.'])
+  check('ws: Canadian tickers get .TO, US bare', wp.map(p => p.ticker), ['FTS.TO', 'HXQ.TO', 'HXS.TO', 'TTWO'])
+  check('ws: units, value and cost', [wp[0].quantity, wp[0].marketValue, wp[0].cost, wp[0].costCad], [1.0673, 86.86, 77.04, 77.04])
+  check('ws: amounts without currency words still read', [wp[1].marketValue, wp[1].cost], [6215.11, 5000.5])
+  check('ws: US holding is USD with no CAD cost', [wp[3].currency, wp[3].cost, wp[3].costCad], ['USD', 150.25, undefined])
+  check('ws: USD cost is explained', wr.warnings.some(w => /US dollars/.test(w)), true)
+  check('ws: a TFSA statement maps to TFSA', parseWealthsimpleLines(ws.map(l => l.replace('Non-Registered Cash', 'TFSA'))).accounts[0].accountType, 'TFSA')
+  check('ws: an RESP statement is not tracked', parseWealthsimpleLines(ws.map(l => l.replace('Non-Registered Cash', 'RESP'))).accounts.length, 0)
+
+  // Registered-account statement (fake figures, layout as printed): wrapped names, units on loan, USD wrapped under the price.
+  const rg = [
+    'Account No. Owner Statement Period', 'AB1XY2Z99CAD Test Owner 2026-10-01 - 2026-10-31',
+    'Order Execution Only RRSP Account', 'Portfolio Assets',
+    'Symbol Total Segregated Quantity on Market Market Book',
+    'Canadian Equities and Alternatives',
+    'BlackRock Canada iShares Core MSCI All XAW 207.6856 207.6856 0.0000 $57.31 CAD $11,900.00 CAD $10,552.54 CAD',
+    'Country Wrld ex Canada Ind ETF CAD CAD CAD',
+    'iShares Core Balanced ETF Portfolio XBAL 890.0502 880.0502 10.0000 $35.80 CAD $31,865.79 CAD $28,066.52 CAD',
+    'CAD CAD CAD',
+    'US Equities and Alternatives',
+    'Rockwell Automation Inc. ROK 20.0126 20.0126 0.0000 $435.42 $8,713.88 USD $8,612.32 USD',
+    'USD',
+    '*Book Cost - the total amount paid', 'Stock Lending', 'Symbol $CAD $USD $CAD $USD', 'XBAL $357.90 $0.00 $357.90 $0.00',
+  ]
+  const rr = parseWealthsimpleLines(rg.concat(['Wealthsimple Investments Inc.']))
+  const rp = rr.accounts[0].positions
+  check('ws registered: RRSP, three holdings (stock lending table ignored)', [rr.accounts[0].accountType, rp.length], ['RRSP', 3])
+  check('ws registered: wrapped name rejoined', rp[0].name, 'BlackRock Canada iShares Core MSCI All Country Wrld ex Canada Ind ETF')
+  check('ws registered: units on loan still count (total quantity)', [rp[1].symbol, rp[1].quantity, rp[1].marketValue], ['XBAL', 890.0502, 31865.79])
+  check('ws registered: US holding is USD', [rp[2].ticker, rp[2].currency, rp[2].marketValue, rp[2].cost], ['ROK', 'USD', 8713.88, 8612.32])
 
   const idx = buildCostIndex(r)
   check('same fund in two accounts stays separate', [

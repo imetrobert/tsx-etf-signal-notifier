@@ -62,5 +62,5 @@ The Import page's single file box takes a Wealthsimple or Manulife holdings expo
 A PDF goes through `readStatementFile()` in `src/components/ImportHoldings.jsx`: `readStatementPdf` and `parseStatementLines` (`src/lib/statementCost.js`) read it on the device,
 `statementToExportAccounts` gives it the same shape as an export, and `buildSections(..., fromStatement = true)` builds the review. A statement has no tickers, so funds already on file
 (or remembered in `etf_fund_map`) match by name and new funds need a ticker (Find ticker). Removals are never pre-selected for a statement import (`include` is false for `remove` rows),
-because a missing name there is not proof of a sale (USD accounts are skipped). Wealthsimple has no PDF reader (no sample statement); use its CSV. Tests: `npm test`
+because a missing name there is not proof of a sale (USD accounts are skipped). A Wealthsimple statement PDF is read by `src/lib/wsStatement.js` (one account per statement, Portfolio Assets table; symbols get `.TO` unless the holding on file has another exchange; a US holding has no CAD cost on the statement). Tests: `npm test`
 (`statementToExportAccounts` cases). The separate "attach statement" box under the cost notice still works for adding cost to an export.

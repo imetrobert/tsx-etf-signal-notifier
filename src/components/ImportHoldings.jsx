@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { normalizeTicker, displayTicker, fmtCad } from '../lib/tickers'
 import { diffPositions, planCost, normalizeFundName, searchableFundName } from '../lib/funds'
+import { parseWealthsimpleLines, isWealthsimpleStatement } from '../lib/wsStatement'
 import { readStatementPdf, parseStatementLines, buildCostIndex, statementToExportAccounts } from '../lib/statementCost'
 import { parseHoldingsExport } from '../lib/holdingsExport'
 import Navbar from './Navbar'
@@ -198,8 +199,27 @@ export default function ImportHoldings() {
     setParsing(true); setError(''); setResult(null); setSections([]); setWarnings([]); setInstitution(null)
     setFileName(file.name)
     try {
-      const parsed = parseStatementLines(await readStatementPdf(file))
-      if (!parsed.accounts.length) throw new Error(parsed.warnings.join(' ') || 'No holdings found. Only Manulife statements are supported as PDFs.')
+      const lines = await readStatementPdf(file)
+      if (isWealthsimpleStatement(lines)) {
+        // One Wealthsimple statement is one account. It names the symbol but not the exchange, so a
+        // holding already on file keeps the ticker it has (e.g. a NEO-listed fund stays .NE).
+        const ws = parseWealthsimpleLines(lines)
+        if (!ws.accounts.length) throw new Error(ws.warnings.join(' '))
+        const mine = holdings.filter(h => heldAt(h) === 'WEALTHSIMPLE')
+        for (const a of ws.accounts) for (const p of a.positions) {
+          const known = mine.find(h => (h.ticker || '').split('.')[0].toUpperCase() === p.symbol.toUpperCase())
+          if (known) p.ticker = known.ticker
+        }
+        setStatement(null)
+        setStatementDate(ws.statementDate)
+        setInstitution('WEALTHSIMPLE')
+        setWarnings([...ws.warnings, 'Read from the statement PDF: it has no exchange, so check the tickers, and nothing is proposed for removal.'])
+        setSections(buildSections(ws.accounts, holdings, fundMap, 'WEALTHSIMPLE', {}, true))
+        setParsing(false)
+        return
+      }
+      const parsed = parseStatementLines(lines)
+      if (!parsed.accounts.length) throw new Error(parsed.warnings.join(' ') || 'No holdings found. Only Manulife and Wealthsimple statements are supported as PDFs.')
       const next = {
         index: buildCostIndex(parsed), date: parsed.statementDate, name: file.name, warnings: parsed.warnings,
         income: parsed.income.filter(a => a.accountType === 'NON_REG'),
@@ -503,7 +523,7 @@ export default function ImportHoldings() {
             </div>
           </div>
           <div style={{ marginTop: 12 }}>
-            <label className="field-label">…or attach the downloaded file (CSV) or a Manulife statement (PDF)</label>
+            <label className="field-label">…or attach the downloaded file (CSV) or a statement (PDF)</label>
             <input
               type="file"
               accept=".csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf"
@@ -512,9 +532,9 @@ export default function ImportHoldings() {
             />
           </div>
           <div className="muted" style={{ marginTop: 6 }}>
-            Attach a Manulife or Wealthsimple holdings export (CSV), or a Manulife Statement of Account (PDF).
-            A statement PDF gives holdings, cost and income in one step; it has no tickers, so any new fund
-            needs one added. Wealthsimple: use the CSV export.
+            Attach a Manulife or Wealthsimple holdings export (CSV), or a statement PDF.
+            A Manulife PDF gives holdings, cost and income in one step; it has no tickers, so any new fund
+            needs one added. A Wealthsimple PDF is one account per statement and gives symbols and costs.
           </div>
           {fileName && !parsing && (
             <div className="muted" style={{ marginTop: 6 }}>Read {fileName}</div>
