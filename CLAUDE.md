@@ -30,3 +30,5 @@ Actions secrets, Phone-only maintenance, Custom domain) — read only the sectio
 - Alert sensitivity: edit one constant in `scripts/run-signals.js`, commit to main.
 - Schedule: edit the `cron:` lines in `daily-signals.yml` (UTC).
 - Copy/text: edit the one component; Pages redeploys on push.
+
+If something breaks (red check, failed run, no access): `docs/if-something-breaks.md` (open it first).
