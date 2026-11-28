@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { normalizeTicker, displayTicker, fmtCad } from '../lib/tickers'
 import { diffPositions, planCost, normalizeFundName, searchableFundName } from '../lib/funds'
-import { readStatementPdf, parseStatementLines, buildCostIndex } from '../lib/statementCost'
+import { readStatementPdf, parseStatementLines, buildCostIndex, statementToExportAccounts } from '../lib/statementCost'
 import { parseHoldingsExport } from '../lib/holdingsExport'
 import Navbar from './Navbar'
 
@@ -42,11 +42,11 @@ const fmtImportDate = iso => iso
 // export can hold several that land in the same one — a CAD and a USD cash
 // account are both non-registered. Left separate, each would see the other's
 // funds as missing and propose removing them.
-function buildSections(accounts, holdings, fundMap, institution, costCtx) {
+function buildSections(accounts, holdings, fundMap, institution, costCtx, fromStatement = false) {
   const groups = new Map()
   for (const acct of accounts) {
     const key = acct.accountType || `unknown:${acct.accountNumber}`
-    const group = groups.get(key) || { key, institution, accountType: acct.accountType || '', sources: [], positions: [] }
+    const group = groups.get(key) || { key, institution, accountType: acct.accountType || '', fromStatement, sources: [], positions: [] }
     group.sources.push({
       number: acct.accountNumber,
       label: acct.accountLabel,
@@ -108,7 +108,9 @@ function sectionRows(group, holdings, fundMap, previousRows, costCtx = {}) {
         tickerEdited: before?.tickerEdited,
         nickname: before?.nicknameEdited ? before.nickname : r.nickname,
         nicknameEdited: before?.nicknameEdited,
-        include: r.action !== 'none' && !(r.action === 'add' && !ticker.trim()),
+        // A statement-only import never proposes removals on its own: it has no USD or unmatched
+        // accounts' funds, so a missing name there is not proof that a holding was sold.
+        include: r.action !== 'none' && !(r.action === 'add' && !ticker.trim()) && !(group.fromStatement && r.action === 'remove'),
       }
     }),
   }
@@ -184,8 +186,34 @@ export default function ImportHoldings() {
   async function onFile(e) {
     const file = e.target.files?.[0]
     if (!file) return
-    read(await file.text(), file.name)
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') await readStatementFile(file)
+    else read(await file.text(), file.name)
     e.target.value = '' // let the same file be picked again after a fix
+  }
+
+  // One step from a Manulife Statement of Account PDF: holdings, cost and income together.
+  // The PDF is read on this device. It has no tickers, so funds already on file are matched by
+  // name and new ones are left for the person to give a ticker.
+  async function readStatementFile(file) {
+    setParsing(true); setError(''); setResult(null); setSections([]); setWarnings([]); setInstitution(null)
+    setFileName(file.name)
+    try {
+      const parsed = parseStatementLines(await readStatementPdf(file))
+      if (!parsed.accounts.length) throw new Error(parsed.warnings.join(' ') || 'No holdings found. Only Manulife statements are supported as PDFs.')
+      const next = {
+        index: buildCostIndex(parsed), date: parsed.statementDate, name: file.name, warnings: parsed.warnings,
+        income: parsed.income.filter(a => a.accountType === 'NON_REG'),
+      }
+      setStatement(next)
+      setStatementDate(parsed.statementDate)
+      setInstitution('MANULIFE')
+      setWarnings([...parsed.warnings, 'Read from the statement PDF, which has no tickers: new funds need a ticker (use Find ticker), and nothing is proposed for removal.'])
+      setSections(buildSections(statementToExportAccounts(parsed), holdings, fundMap, 'MANULIFE', { statement: next.index }, true))
+    } catch (err) {
+      setError(`Couldn't read that statement: ${err.message}`)
+      setSections([])
+    }
+    setParsing(false)
   }
 
   // Reads the cost column off a Manulife statement PDF and re-plans every
@@ -475,18 +503,18 @@ export default function ImportHoldings() {
             </div>
           </div>
           <div style={{ marginTop: 12 }}>
-            <label className="field-label">…or attach the downloaded file (CSV)</label>
+            <label className="field-label">…or attach the downloaded file (CSV) or a Manulife statement (PDF)</label>
             <input
               type="file"
-              accept=".csv,.tsv,.txt,text/csv,text/plain"
+              accept=".csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf"
               onChange={onFile}
               disabled={parsing || loading}
             />
           </div>
           <div className="muted" style={{ marginTop: 6 }}>
-            This box takes the holdings export as a CSV or text file only, so PDFs are greyed out here.
-            To add a Manulife statement PDF (for cost basis): load your holdings from the CSV first, tap
-            Read export, then use the statement box that appears further down.
+            Attach a Manulife or Wealthsimple holdings export (CSV), or a Manulife Statement of Account (PDF).
+            A statement PDF gives holdings, cost and income in one step; it has no tickers, so any new fund
+            needs one added. Wealthsimple: use the CSV export.
           </div>
           {fileName && !parsing && (
             <div className="muted" style={{ marginTop: 6 }}>Read {fileName}</div>

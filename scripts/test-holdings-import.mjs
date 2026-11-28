@@ -10,7 +10,7 @@ import {
   diffPositions, normalizeFundName, prettifyFundName, searchableFundName,
   rollForwardCost, planCost,
 } from '../src/lib/funds.js'
-import { parseStatementLines, buildCostIndex } from '../src/lib/statementCost.js'
+import { parseStatementLines, buildCostIndex, statementToExportAccounts } from '../src/lib/statementCost.js'
 import { buildPlannerExport } from '../src/lib/plannerExport.js'
 import { monthlyReturns, portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor, PROXY_OVERRIDES } from '../src/lib/fundProxies.js'
@@ -210,10 +210,15 @@ console.log('\nManulife statement — cost basis')
   check('accounts read (USD skipped)', r.accounts.map(a => [a.accountNumber, a.accountType, a.positions.length]),
     [['AB1-00XX-A', 'NON_REG', 2], ['AB1-00XX-T', 'RRSP', 2], ['AB1-00XX-Q', 'TFSA', 1]])
   check('cash lines are not holdings', r.accounts[0].positions.map(p => p.name), ['BCE INC NEW', 'CIG GLB EQ CC CL F -NL'])
-  check('footnote mark is skipped', r.accounts[0].positions[0], { name: 'BCE INC NEW', quantity: 445, cost: 14502.55 })
-  check('fractional units and cost', r.accounts[0].positions[1], { name: 'CIG GLB EQ CC CL F -NL', quantity: 1831.02, cost: 56945.77 })
+  check('footnote mark is skipped', r.accounts[0].positions[0], { name: 'BCE INC NEW', quantity: 445, cost: 14502.55, unitPrice: 28.97, marketValue: 12891.65 })
+  check('fractional units and cost', r.accounts[0].positions[1], { name: 'CIG GLB EQ CC CL F -NL', quantity: 1831.02, cost: 56945.77, unitPrice: 33.358, marketValue: 61079.35 })
   check('a position after a page break stays in its account', r.accounts[1].positions[1].name, 'GOOD NATURED PRODS INC*')
   check('USD account is explained', r.warnings.some(w => /USD/.test(w)), true)
+
+  // One-step import: the statement's accounts take the same shape as a holdings export, without tickers.
+  const ex = statementToExportAccounts(r)
+  check('statement as export accounts', ex.map(a => [a.accountType, a.positions.length]), [['NON_REG', 2], ['RRSP', 2], ['TFSA', 1]])
+  check('export position carries value and no ticker', [ex[0].positions[0].marketValue, ex[0].positions[0].ticker, ex[0].positions[0].currency], [12891.65, '', 'CAD'])
 
   const idx = buildCostIndex(r)
   check('same fund in two accounts stays separate', [

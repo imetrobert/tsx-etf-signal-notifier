@@ -56,3 +56,11 @@ Field names must stay equal to what the retirement planner import expects.
 ## 12. Check it works after any change
 Actions: Deploy and Daily ETF signals are green; invest.imetrobert.com loads, Dashboard shows today's
 prices; `npm test` passes if a terminal is available.
+
+## Import a Manulife statement PDF in one step (added 2026-11-28)
+The Import page's single file box takes a Wealthsimple or Manulife holdings export (CSV) **or** a Manulife Statement of Account (PDF).
+A PDF goes through `readStatementFile()` in `src/components/ImportHoldings.jsx`: `readStatementPdf` and `parseStatementLines` (`src/lib/statementCost.js`) read it on the device,
+`statementToExportAccounts` gives it the same shape as an export, and `buildSections(..., fromStatement = true)` builds the review. A statement has no tickers, so funds already on file
+(or remembered in `etf_fund_map`) match by name and new funds need a ticker (Find ticker). Removals are never pre-selected for a statement import (`include` is false for `remove` rows),
+because a missing name there is not proof of a sale (USD accounts are skipped). Wealthsimple has no PDF reader (no sample statement); use its CSV. Tests: `npm test`
+(`statementToExportAccounts` cases). The separate "attach statement" box under the cost notice still works for adding cost to an export.

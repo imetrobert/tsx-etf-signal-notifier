@@ -85,8 +85,8 @@ export function parseStatementLines(lines) {
     if (!current) continue
     const m = line.match(HOLDING)
     if (!m) continue
-    const [, name, units, , cost] = m
-    current.positions.push({ name: name.trim(), quantity: toNum(units), cost: toNum(cost) })
+    const [, name, units, , cost, price, value] = m
+    current.positions.push({ name: name.trim(), quantity: toNum(units), cost: toNum(cost), unitPrice: toNum(price), marketValue: toNum(value) })
   }
 
   const usable = []
@@ -107,6 +107,18 @@ export function parseStatementLines(lines) {
   // Income is only used for CAD accounts of a recognized type, like the holdings.
   const usableIncome = income.filter(a => a.currency === 'CAD' && a.accountType)
   return { statementDate, accounts: usable, income: usableIncome, warnings }
+}
+
+// The statement's accounts in the same shape the holdings export gives, so one
+// import screen can take either. A statement has no tickers: funds already on
+// file (or remembered by name) are matched by name, new ones need a ticker.
+export function statementToExportAccounts(parsed) {
+  return parsed.accounts.map(a => ({
+    accountNumber: a.accountNumber, accountLabel: a.accountLabel, accountType: a.accountType, currency: a.currency,
+    positions: a.positions.map(p => ({
+      name: p.name, quantity: p.quantity, unitPrice: p.unitPrice, marketValue: p.marketValue, ticker: '', currency: a.currency,
+    })),
+  }))
 }
 
 // Cost lookup keyed by app account + normalized fund name. Two statement
