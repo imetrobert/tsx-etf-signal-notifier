@@ -475,13 +475,18 @@ export default function ImportHoldings() {
             </div>
           </div>
           <div style={{ marginTop: 12 }}>
-            <label className="field-label">…or attach the downloaded file</label>
+            <label className="field-label">…or attach the downloaded file (CSV)</label>
             <input
               type="file"
               accept=".csv,.tsv,.txt,text/csv,text/plain"
               onChange={onFile}
               disabled={parsing || loading}
             />
+          </div>
+          <div className="muted" style={{ marginTop: 6 }}>
+            This box takes the holdings export as a CSV or text file only, so PDFs are greyed out here.
+            To add a Manulife statement PDF (for cost basis): load your holdings from the CSV first, tap
+            Read export, then use the statement box that appears further down.
           </div>
           {fileName && !parsing && (
             <div className="muted" style={{ marginTop: 6 }}>Read {fileName}</div>
