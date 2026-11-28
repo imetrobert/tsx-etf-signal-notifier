@@ -11,6 +11,7 @@ import {
   rollForwardCost, planCost,
 } from '../src/lib/funds.js'
 import { parseStatementLines, buildCostIndex, statementToExportAccounts } from '../src/lib/statementCost.js'
+import { parseWealthsimpleLines, isWealthsimpleStatement } from '../src/lib/wsStatement.js'
 import { buildPlannerExport } from '../src/lib/plannerExport.js'
 import { monthlyReturns, portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor, PROXY_OVERRIDES } from '../src/lib/fundProxies.js'
@@ -219,6 +220,39 @@ console.log('\nManulife statement — cost basis')
   const ex = statementToExportAccounts(r)
   check('statement as export accounts', ex.map(a => [a.accountType, a.positions.length]), [['NON_REG', 2], ['RRSP', 2], ['TFSA', 1]])
   check('export position carries value and no ticker', [ex[0].positions[0].marketValue, ex[0].positions[0].ticker, ex[0].positions[0].currency], [12891.65, '', 'CAD'])
+
+  // Wealthsimple statement PDF (fake figures; layout as printed: one account per statement).
+  const ws = [
+    'ORDER EXECUTION ONLY ACCOUNT', 'All figures in $CAD unless otherwise specified',
+    'Account No. Owner Statement Period', 'AB1XY2Z00CAD Test Owner 2026-10-01 - 2026-10-31',
+    'Order Execution Only Non-Registered Cash Account',
+    'Portfolio Assets',
+    'Symbol Total Segregated Quantity on Market Market Book', 'Quantity Quantity Loan Price* ($) Value* ($) Cost* ($)',
+    'Canadian Equities and Alternatives',
+    'Fortis Inc. FTS 1.0673 1.0673 0.0000 $81.38 CAD $86.86 CAD $77.04 CAD',
+    'Global X Nasdaq-100 Index Corporate HXQ 124.3021 124.3021 0.0000 $50.00 $6,215.11 $5,000.50',
+    'Class ETF CAD CAD CAD',
+    'Global X S&P 500 Index Corporate Class HXS 66.0000 66.0000 0.0000 $100.00 CAD $6,600.00 CAD $6,000.00 CAD',
+    'ETF',
+    'US Equities and Alternatives',
+    'Take-Two Interactive Software Inc. TTWO 1.0000 1.0000 0.0000 $190.00 $190.00 $150.25',
+    'USD USD USD',
+    '*Book Cost - the total amount paid to purchase a security',
+    'Stock Lending', 'No stock lending activity for this period',
+  ]
+  check('recognised as Wealthsimple', isWealthsimpleStatement(ws.concat(['Wealthsimple Investments Inc.'])), true)
+  check('a Manulife statement is not', isWealthsimpleStatement(['Statement of Account', 'Cash (CAD) - AB1-00XX-A']), false)
+  const wr = parseWealthsimpleLines(ws)
+  check('ws: date and account type', [wr.statementDate, wr.accounts[0].accountType], ['2026-10-31', 'NON_REG'])
+  const wp = wr.accounts[0].positions
+  check('ws: four holdings', wp.map(p => p.name), ['Fortis Inc.', 'Global X Nasdaq-100 Index Corporate Class ETF', 'Global X S&P 500 Index Corporate Class ETF', 'Take-Two Interactive Software Inc.'])
+  check('ws: Canadian tickers get .TO, US bare', wp.map(p => p.ticker), ['FTS.TO', 'HXQ.TO', 'HXS.TO', 'TTWO'])
+  check('ws: units, value and cost', [wp[0].quantity, wp[0].marketValue, wp[0].cost, wp[0].costCad], [1.0673, 86.86, 77.04, 77.04])
+  check('ws: amounts without currency words still read', [wp[1].marketValue, wp[1].cost], [6215.11, 5000.5])
+  check('ws: US holding is USD with no CAD cost', [wp[3].currency, wp[3].cost, wp[3].costCad], ['USD', 150.25, undefined])
+  check('ws: USD cost is explained', wr.warnings.some(w => /US dollars/.test(w)), true)
+  check('ws: a TFSA statement maps to TFSA', parseWealthsimpleLines(ws.map(l => l.replace('Non-Registered Cash', 'TFSA'))).accounts[0].accountType, 'TFSA')
+  check('ws: an RESP statement is not tracked', parseWealthsimpleLines(ws.map(l => l.replace('Non-Registered Cash', 'RESP'))).accounts.length, 0)
 
   const idx = buildCostIndex(r)
   check('same fund in two accounts stays separate', [
