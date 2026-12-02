@@ -1,0 +1,3 @@
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-02: change-file robot live test in this repo (line added by the robot).
+@@@ END
