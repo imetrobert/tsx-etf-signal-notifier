@@ -1,0 +1,122 @@
+[scripts/run-signals.js lines 495-615; generated piece, edit scripts/run-signals.js itself]
+
+      console.log(`  ${assetLabel(ticker, name)}: ${ind.price.toFixed(2)} ${currency}, MA50 ${ind.ma50.toFixed(2)}, MA200 ${ind.ma200.toFixed(2)} (${ind.pctVsMa200 >= 0 ? '+' : ''}${ind.pctVsMa200.toFixed(1)}%), state ${stateKey}${signal ? ` → ${signal.dir}` : ''}`)
+
+      if (signal) {
+        const advice = accountAdvice(signal.dir, accountsByTicker[ticker] || [])
+        const institutions = [...(institutionsByTicker[ticker] || [])].join(',') || null
+        const row = {
+          ticker, signal: signal.dir, reasons: signal.reasons,
+          est_recovery_text: signal.est, account_advice: advice, price: ind.price,
+        }
+        // Try with both optional columns, then drop whichever the DB doesn't have yet
+        // (installs that haven't re-run supabase/schema.sql) and retry.
+        let { error } = await db.from('etf_signals').insert({ ...row, asset_name: name, institutions })
+        if (error?.message?.includes('asset_name')) {
+          console.warn('  etf_signals.asset_name missing (re-run supabase/schema.sql) — saving without the name')
+          ;({ error } = await db.from('etf_signals').insert({ ...row, institutions }))
+        }
+        if (error?.message?.includes('institutions')) {
+          console.warn('  etf_signals.institutions missing (re-run supabase/schema.sql) — saving without it')
+          ;({ error } = await db.from('etf_signals').insert(row))
+        }
+        if (error) throw new Error(error.message)
+        fired.push({ ticker, name, dir: signal.dir, reasons: signal.reasons, est: signal.est, advice, price: ind.price })
+
+        // Candidate-universe ticker with a fresh setup, not already tracked —
+        // start watching it from here on, recording why.
+        if (!heldOrWatchedTickers.has(ticker)) {
+          const { error: wErr } = await db.from('etf_watchlist')
+            .upsert({ ticker, source: 'AUTO', auto_reason: signal.reasons }, { onConflict: 'ticker' })
+          if (wErr) console.error(`  auto-watchlist add failed for ${ticker}: ${wErr.message}`)
+          else console.log(`  ${ticker}: auto-added to watchlist (${signal.dir} signal)`)
+        }
+      }
+      await new Promise(r => setTimeout(r, 400)) // be polite to Yahoo
+    } catch (e) {
+      failures.push(`${ticker}: ${e.message}`)
+      console.error(`  ${ticker} FAILED: ${e.message}`)
+    }
+  }
+
+  // How much the portfolio actually swings, for the retirement planner's Monte
+  // Carlo. Never allowed to break the signal run.
+  try {
+    const { data: priceRows, error: prErr } = await db.from('etf_prices').select('ticker, price')
+    if (prErr) throw new Error(prErr.message)
+    // Values are in each security's own currency (not FX-converted); US-listed
+    // holdings are a small share, so the weights are close enough for this.
+    const { items, problems } = volatilityItems(holdings.data, priceRows, heldSeries)
+    problems.forEach(p => console.error(`portfolio volatility input problem: ${p}`))
+    // A fund with no history of its own is measured through an index ETF with the same mandate
+    // (see src/lib/fundProxies.js). Funds that have their own history are never touched by this.
+    const proxySeries = {}
+    const unproxied = []
+    for (const item of items) {
+      if (item.series && item.series.length) continue
+      const pick = proxyFor({ ticker: item.ticker, name: item.name })
+      const label = item.name || item.ticker
+      if (!pick) { unproxied.push(label); continue }
+      if (!pick.proxy) { unproxied.push(`${label} (${pick.why})`); continue }
+      try {
+        if (!proxySeries[pick.proxy]) proxySeries[pick.proxy] = heldSeries[pick.proxy] || (await fetchHistory(pick.proxy)).series
+        item.series = proxySeries[pick.proxy]
+        item.proxy = pick.proxy
+        item.proxyWhy = pick.why
+      } catch (e) {
+        unproxied.push(`${label} (stand-in ${pick.proxy} unavailable: ${e.message})`)
+      }
+    }
+    const vol = portfolioVolatility(items)
+    if (vol) {
+      const { error: vErr } = await db.from('etf_portfolio_stats').upsert({
+        id: 1,
+        annual_vol: Math.round(vol.annualVol * 10000) / 10000,
+        months: vol.months,
+        window_start: vol.windowStart,
+        window_end: vol.windowEnd,
+        coverage: Math.round(vol.coverage * 1000) / 1000,
+        worst_12m: vol.worst12m == null ? null : Math.round(vol.worst12m * 10000) / 10000,
+        details: {
+          covered: vol.covered, uncovered: vol.uncovered, perHolding: vol.perHolding, history: vol.history,
+          ownCoverage: Math.round(vol.ownCoverage * 1000) / 1000, proxied: vol.proxied, unproxied,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      if (vErr) console.error(`portfolio volatility save failed (run supabase/schema.sql to add the table): ${vErr.message}`)
+      else {
+        const own = Math.round(vol.ownCoverage * 100), viaEtf = Math.round((vol.coverage - vol.ownCoverage) * 100)
+        console.log(`Portfolio volatility: ${(vol.annualVol * 100).toFixed(1)}% a year over ${vol.months} months, ${Math.round(vol.coverage * 100)}% of value measured (${own}% their own history${viaEtf ? ` + ${viaEtf}% through stand-in ETFs: ${[...new Set(vol.proxied.map(p => p.proxy))].join(', ')}` : ''})${unproxied.length ? `; not measured: ${unproxied.join('; ')}` : ''}`)
+      }
+    } else {
+      const withHistory = items.filter(i => i.series && i.series.length).length
+      console.log(`Portfolio volatility: could not be measured — ${withHistory} of ${items.length} holdings had usable price history${problems.length ? ' (' + problems.join('; ') + ')' : ''}.`)
+    }
+  } catch (e) {
+    console.error(`portfolio volatility skipped: ${e.message}`)
+  }
+
+  if (process.env.TEST_EMAIL === 'true' && fired.length === 0) {
+    console.log('TEST_EMAIL requested — sending a sample alert.')
+    fired.push({
+      ticker: 'TEST.TO', name: 'Test Fund', dir: 'BUY', price: 12.34,
+      reasons: 'Signal for Test Fund (TEST): this is a test alert to confirm email delivery works. No real signal fired.',
+      est: 'If you can read this, notifications are configured correctly.',
+    })
+  }
+
+  const { data: settingsRow } = await db.from('etf_settings').select('email_alerts_enabled').eq('id', 1).maybeSingle()
+  const emailAlertsEnabled = settingsRow ? settingsRow.email_alerts_enabled !== false : true
+
+  if (fired.length || regimeChange) {
+    if (emailAlertsEnabled) await sendEmail(fired, regime, regimeChange)
+    else console.log(`Email alerts are turned off in Settings — ${fired.length} signal(s) recorded and market regime updated, but no email was sent.`)
+  } else console.log('No new signals today.')
+
+  if (failures.length === tickers.length && tickers.length > 0) {
+    throw new Error('Every ticker failed — check Yahoo availability or ticker symbols.')
+  }
+  if (failures.length) console.warn(`Completed with ${failures.length} failure(s).`)
+}
+
+main().catch(e => { console.error(e); process.exit(1) })

@@ -1,0 +1,112 @@
+[scripts/test-holdings-import.mjs lines 613-723; generated piece, edit scripts/test-holdings-import.mjs itself]
+
+  // The whole table copied as text (cells on separate lines or tab-separated), both rows labelled.
+  const full = `Fund name\tAsset mix\tNumber of units\tMarket value
+Employee
+$90,000.00
+$2,000.00
+$8,000.00
+$100,000.00
+Test Balanced Fund (50-54)\t100.00%\t3,846.1538\t$100,000.00
+Company\t$300,000.00\t$6,000.00\t$29,000.00\t$335,000.00
+Test Balanced Fund (50-54)\t100.00%\t12,884.6154\t$335,000.00
+Total\t$390,000.00\t$8,000.00\t$37,000.00\t$435,000.00`
+  const f = parseBellText(full)
+  check('a complete pasted table reads the same', f.types.map(t => [t.label, t.marketValue, t.units, t.derived]), [['Employee', 100000, 3846.1538, false], ['Company', 335000, 12884.6154, false]])
+  check('and needs no derived figures', f.warnings.length, 0)
+
+  check('nothing recognisable is not read', parseBellText('hello world').ok, false)
+  check('a misread digit trips a check', pensionChecks({ types: [{ label: 'Company', units: 1, marketValue: 335500, opening: 300000, contributions: 6000, earnings: 29000 }], total: null }).some(c => !c.ok), true)
+  check('a single fund row with no breakdown still gives a value', parseBellText('Test Fund 100.00% 100.5000 $2,500.00').types[0].marketValue, 2500)
+
+  // Metrics: contributions scaled to a year from the period start; return with contributions arriving evenly.
+  const m = pensionMetrics({ snapshotDate: '2026-10-18', periodStart: '2026-01-01', types: r.types }, now)
+  check('total value', m.totalValue, 435000)
+  check('contributions split by who paid them', [m.employeeContributions, m.companyContributions], [2000, 6000])
+  check('a 9½-month period is scaled to a year', m.annualContribution, Math.round(8000 / ((new Date('2026-10-18') - new Date('2026-01-01')) / (365.25 * 86400000))))
+  check('period return is earnings over opening plus half the contributions', Math.round(m.periodReturn * 10000) / 10000, Math.round(37000 / 394000 * 10000) / 10000)
+  check('unit price and total units', [m.unitPrice, m.totalUnits], [26, 16730.7692])
+  check('a period under three months is not scaled', pensionMetrics({ snapshotDate: '2026-10-18', periodStart: '2026-09-01', types: r.types }, now).annualContribution, null)
+  check('no period start means no yearly figure', pensionMetrics({ snapshotDate: '2026-10-18', periodStart: null, types: r.types }, now).annualContribution, null)
+  check('age in days', pensionMetrics({ snapshotDate: '2025-10-18', periodStart: '2025-01-01', types: r.types }, now).ageDays, 365)
+
+  // In the planner export.
+  const rowsNR = [{ account: 'NON_REG', value: 100000, currency: 'CAD', priceDate: '2026-10-16', cost_cad: 80000, book_cost: 80000, cost_source: 'statement' }]
+  const pension = { snapshotDate: '2026-10-18', periodStart: '2026-01-01', fundName: 'Test Balanced Fund (50-54)', types: r.types }
+  const e = buildPlannerExport(rowsNR, { now, pension })
+  check('Bell balance goes to its own planner field', e.planner.bellDcBalance, 435000)
+  check('and its yearly contribution', e.planner.contribBellDc, m.annualContribution)
+  check('it is kept out of the LIRA field', e.planner.liraBalance, 0)
+  check('detail is carried for display', [e.pension.asOf, e.pension.marketValue, e.pension.employeeContributions, e.pension.companyContributions], ['2026-10-18', 435000, 2000, 6000])
+  check('no snapshot means the planner keeps its own', [buildPlannerExport(rowsNR, { now }).planner.bellDcBalance, buildPlannerExport(rowsNR, { now }).planner.contribBellDc], [null, null])
+  check('a year-old snapshot is flagged', buildPlannerExport(rowsNR, { now, pension: { ...pension, snapshotDate: '2025-06-01' } }).warnings.some(w => /over a year old/.test(w)), true)
+  check('a missing contribution period is flagged, not guessed', buildPlannerExport(rowsNR, { now, pension: { ...pension, periodStart: null } }).warnings.some(w => /contributions weren’t sent/.test(w)), true)
+  check('the pension being outside the volatility figure is disclosed', buildPlannerExport(rowsNR, { now, pension, volatility: { annualVol: 0.09, months: 60, windowStart: '2021-10', windowEnd: '2026-09', coverage: 1, worst12m: -0.07, updatedAt: '2026-10-16T05:00:00Z' } }).warnings.some(w => /no price history/.test(w)), true)
+}
+
+console.log('\ndiff against stored holdings')
+{
+  const positions = [
+    { name: 'BMO BALANCED ETF PORTFOLIO ADV SRS -FE', quantity: 5461.0076, unitPrice: 13.0002, marketValue: 70994.19 },
+    { name: 'CI ETHEREUM FUND A -FE', quantity: 741.027, unitPrice: 8.1962, marketValue: 6073.61 },
+    { name: 'MANULIFE GLOBAL BALANCED FUND -FE', quantity: 4103.448, unitPrice: 17.6796, marketValue: 72547.32 },
+  ]
+  const holdings = [
+    // same units as the statement → unchanged
+    { id: 'h1', ticker: '0P0001.TO', shares: 741.027, fund_name: 'CI Ethereum Fund A -FE', account: 'RRSP' },
+    // fewer units on file → adjust
+    { id: 'h2', ticker: '0P0002.TO', shares: 5000, fund_name: 'BMO Balanced ETF Portfolio ADV SRS -FE', account: 'RRSP' },
+    // not on the statement → switched out, remove
+    { id: 'h3', ticker: '0P0003.TO', shares: 120.757, fund_name: 'CI Precious Metals Fund A -FE', account: 'RRSP' },
+  ]
+  const fundMap = {
+    [normalizeFundName('MANULIFE GLOBAL BALANCED FUND -FE')]: { ticker: '0P0004.TO', fund_name: 'Manulife Global Balanced' },
+  }
+  const rows = diffPositions(positions, holdings, fundMap)
+  const by = name => rows.find(r => r.statementName === name)
+
+  check('unchanged position', by('CI ETHEREUM FUND A -FE').action, 'none')
+  check('changed units flagged', by('BMO BALANCED ETF PORTFOLIO ADV SRS -FE').action, 'adjust')
+  check('old units kept for display', by('BMO BALANCED ETF PORTFOLIO ADV SRS -FE').previousShares, 5000)
+  check('new units from the statement', by('BMO BALANCED ETF PORTFOLIO ADV SRS -FE').quantity, 5461.0076)
+  check('gone from statement → remove', by('CI Precious Metals Fund A -FE').action, 'remove')
+  check('remembered fund is not "new"', by('MANULIFE GLOBAL BALANCED FUND -FE').action, 'add')
+  check('remembered ticker is filled in', by('MANULIFE GLOBAL BALANCED FUND -FE').ticker, '0P0004.TO')
+  check('unknown fund needs a ticker', diffPositions(
+    [{ name: 'BRAND NEW FUND -FE', quantity: 1, unitPrice: 1, marketValue: 1 }], [], {},
+  )[0].ticker, '')
+  check('row count', rows.length, 4)
+}
+
+console.log('\nnicknames')
+{
+  check('title-cased with acronyms kept', prettifyFundName('MANULIFE GLOBAL BALANCED FUND -FE'),
+    'Manulife Global Balanced Fund -FE')
+  check('brand acronyms', prettifyFundName('BMO GLOBAL LOW VOLATILITY ETF FUND ADV SRS -FE'),
+    'BMO Global Low Volatility ETF Fund Advisor Series -FE')
+  check('kerning fix', prettifyFundName('BMO TACTICAL GLOBAL ASSET ALLOCATION ETFFUND ADV SRS -FE'),
+    'BMO Tactical Global Asset Allocation ETF Fund Advisor Series -FE')
+  check('target dates kept', prettifyFundName('IA CLARINGTON TARGET CLICK 2030 -FE'),
+    'IA Clarington Target Click 2030 -FE')
+  // The Fidelity-cleared statement abbreviates severely. Expanding gives a
+  // readable nickname and, more importantly, a name a ticker search can match.
+  check('expands abbreviations', prettifyFundName('FDLTY INSIG CL SR F -NL'),
+    'Fidelity Insights Class Series F -NL')
+  check('fund-company prefixes are FundSERV codes', prettifyFundName('GOC AA PRT CLS SR F -NL'),
+    'Canoe Asset Allocation Portfolio Class Series F -NL')
+  check('doubled expansions collapse', prettifyFundName('MMF MLF DIV INC CL -NL'),
+    'Manulife Dividend Income Class -NL')
+  check('search name drops the load type', searchableFundName('FDLTY GLB INC CL PORT SR F -NL'),
+    'Fidelity Global Income Class Portfolio Series F')
+  check('search name drops footnote marks', searchableFundName('GOOD NATURED PRODS INC*'),
+    'Good Natured Prods Inc')
+  check('"Inc" ending a company name is not "Income"', prettifyFundName('GOOD NATURED PRODS INC'),
+    'Good Natured Prods Inc')
+
+  check('normalizing ignores case and punctuation',
+    normalizeFundName('CI Growth & Income  Personal-Portfolio Class A -FE'),
+    'CI GROWTH & INCOME PERSONAL PORTFOLIO CLASS A FE')
+}
+
+console.log(failures ? `\n${failures} test(s) failed` : '\nAll tests passed')
+process.exit(failures ? 1 : 0)
