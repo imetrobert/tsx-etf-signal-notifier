@@ -1,4 +1,22 @@
-[src/components/Dashboard.jsx lines 584-706; generated piece, edit src/components/Dashboard.jsx itself]
+[src/components/Dashboard.jsx lines 583-723; generated piece, edit src/components/Dashboard.jsx itself]
+                  </div>
+                  {usdCount > 0 && (
+                    <div className="muted" style={{ marginTop: 6 }}>
+                      {usdCount} USD-priced holding{usdCount === 1 ? ' is' : 's are'} shown in USD and left out of the CAD totals.
+                    </div>
+                  )}
+                  {anyCost && (
+                    <div style={{ marginTop: 14 }}>
+                      <div className="field-label" style={{ margin: 0 }}>Gain / loss vs cost (ACB)</div>
+                      {costSummary.filter(c => c.count > 0).map(c => (
+                        <div key={c.label} style={{ padding: '6px 0', borderBottom: '1px solid var(--ledger-line)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                            <span style={{ fontSize: 13 }}>{c.label}</span>
+                            <span style={{ color: gainColor(c.gain), fontFamily: 'var(--mono)', fontWeight: 700 }}>
+                              {fmtGain(c.gain)}{c.pct != null ? ` (${c.gain >= 0 ? '+' : ''}${c.pct.toFixed(1)}%)` : ''}
+                            </span>
+                          </div>
+                          <div className="muted">
                             {fmtCad.format(c.value)} now vs {fmtCad.format(c.cost)} cost · {c.count} holding{c.count === 1 ? '' : 's'}
                             {c.without > 0 ? ` · ${c.without} without a cost yet` : ''}
                             {c.estimated > 0 ? ` · ${c.estimated} with an estimated cost` : ''}
