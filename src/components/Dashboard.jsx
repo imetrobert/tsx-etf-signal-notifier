@@ -1,5 +1,7 @@
 import { isRunStale } from '../lib/runFreshness.js'
-import { useState, useEffect, useCallback } from 'react'
+import HoldingDetails from './HoldingDetails'
+import TargetMix from './TargetMix'
+import { useState, useEffect, useCallback, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { normalizeTicker, displayTicker, fmtCad } from '../lib/tickers'
 import { buildPlannerExport } from '../lib/plannerExport'
@@ -43,6 +45,9 @@ export default function Dashboard() {
   const [fundName, setFundName] = useState('')
   const [saving, setSaving] = useState(false)
   const [editingId, setEditingId] = useState(null)
+  // Which holding's Details (chart, why no alert, mix type) is open, and the job's stored alert states.
+  const [openId, setOpenId] = useState(null)
+  const [states, setStates] = useState({})
   const [editShares, setEditShares] = useState('')
   const [editAccount, setEditAccount] = useState('NON_REG')
   const [editInstitution, setEditInstitution] = useState('WEALTHSIMPLE')
@@ -66,6 +71,9 @@ export default function Dashboard() {
       // Latest Bell DC pension snapshot; none until one is added on the Pension tab.
       supabase.from('etf_pension_snapshots').select('*').order('snapshot_date', { ascending: false }).limit(1),
     ])
+    supabase.from('etf_signal_state').select('ticker, last_state').then(({ data }) => {
+      setStates(Object.fromEntries((data || []).map(x => [x.ticker, x.last_state])))
+    })
     setPensionSnap(pen.error ? null : (pen.data || [])[0] || null)
     setIncomeSnapshot(inc.error ? null : (inc.data || [])[0] || null)
     setVolStats(vs.error ? null : vs.data || null)
@@ -440,7 +448,8 @@ export default function Dashboard() {
                   </thead>
                   <tbody>
                     {shownRows.map(r => (
-                      <tr key={r.id}>
+                      <Fragment key={r.id}>
+                      <tr>
                         <td>
                           {editingId === r.id ? (
                             <input
@@ -559,8 +568,14 @@ export default function Dashboard() {
                           )}
                           {' '}
                           <button className="btn small warn" onClick={() => remove(r.id, r.ticker, r.account)}>✕</button>
+                          <br />
+                          <button className="btn small secondary" style={{ marginTop: 4 }} aria-expanded={openId === r.id} onClick={() => setOpenId(openId === r.id ? null : r.id)}>{openId === r.id ? 'Hide' : 'Details'}</button>
                         </td>
                       </tr>
+                      {openId === r.id && (
+                        <tr><td colSpan={7}><HoldingDetails row={r} price={prices[r.ticker]} state={states[r.ticker] ?? null} onSaved={load} /></td></tr>
+                      )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -625,6 +640,8 @@ export default function Dashboard() {
             </>
           )}
         </div>
+
+        {!loading && rows.length > 0 && anyPrice && <TargetMix rows={rows} accounts={ACCOUNTS} />}
 
         {!loading && rows.length > 0 && anyPrice && (
           <div className="card">

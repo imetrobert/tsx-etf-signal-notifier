@@ -66,3 +66,13 @@ A PDF goes through `readStatementFile()` in `src/components/ImportHoldings.jsx`:
 (or remembered in `etf_fund_map`) match by name and new funds need a ticker (Find ticker). Removals are never pre-selected for a statement import (`include` is false for `remove` rows),
 because a missing name there is not proof of a sale (USD accounts are skipped). A Wealthsimple statement PDF is read by `src/lib/wsStatement.js` (one account per statement, Portfolio Assets table; symbols get `.TO` unless the holding on file has another exchange; a US holding has no CAD cost on the statement). Tests: `npm test`
 (`statementToExportAccounts` cases). The separate "attach statement" box under the cost notice still works for adding cost to an export.
+
+## Holding details, "Why no alert?" and Target mix (added 2026-12-02)
+- Chart: the job saves one year of closes and 50/200-day averages per ticker in `etf_price_history`
+  (`chartPoints` in `src/lib/signalRules.js`); `src/components/PriceChart.jsx` draws it. Longer chart:
+  change `days` in `chartPoints` (252 = one year).
+- "Why no alert?" wording: `src/lib/whyNoAlert.js` (uses the same thresholds as the job).
+- Target mix: `src/lib/assetMix.js`. A fund guessed wrong: tap Details on the holding and pick what it
+  counts as (saved in `etf_holdings.asset_class`), or add its symbol to `TICKERS` in `assetMix.js`.
+  Drift band (5 points) is the `band` default in `rebalanceHints`. Targets live in table `etf_targets`.
+- After any change: `npm test`.

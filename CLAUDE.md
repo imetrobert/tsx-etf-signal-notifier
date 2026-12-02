@@ -18,6 +18,7 @@ Actions secrets, Phone-only maintenance, Custom domain) — read only the sectio
 ## Where things are
 - Signal engine: `scripts/run-signals.js`; thresholds and hysteresis (`STRETCH_PCT`, `STRETCH_EXIT_PCT`, `TREND_BAND_PCT`) and the market-regime rule in `src/lib/signalRules.js` (tested by `scripts/test-signal-rules.mjs`, part of `npm test`)
 - UI: `src/components/*` (Dashboard, Watchlist, SignalHistory, ImportHoldings, Pension, Settings)
+- Holding Details (one-year chart `PriceChart.jsx` from table `etf_price_history`, "Why no alert?" `src/lib/whyNoAlert.js`, mix type) in `HoldingDetails.jsx`; Target mix card `TargetMix.jsx` with `src/lib/assetMix.js` (table `etf_targets`, column `etf_holdings.asset_class`). Tests `scripts/test-insights.mjs` (in `npm test`)
 - Helpers: `src/lib/*` (funds, tickers, holdingsExport, returns, portfolioVol, bellPension)
 - DB: `supabase/schema.sql`; price refresh function `supabase/functions/refresh-prices/`
 - Workflows: `daily-signals.yml` (weekdays, hourly 13–21 UTC + 21:30), `deploy.yml`,
