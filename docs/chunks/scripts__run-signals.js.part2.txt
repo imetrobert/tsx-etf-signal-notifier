@@ -1,4 +1,27 @@
-[scripts/run-signals.js lines 502-599; generated piece, edit scripts/run-signals.js itself]
+[scripts/run-signals.js lines 485-605; generated piece, edit scripts/run-signals.js itself]
+
+      console.log(`  ${assetLabel(ticker, name)}: ${ind.price.toFixed(2)} ${currency}, MA50 ${ind.ma50.toFixed(2)}, MA200 ${ind.ma200.toFixed(2)} (${ind.pctVsMa200 >= 0 ? '+' : ''}${ind.pctVsMa200.toFixed(1)}%), state ${stateKey}${signal ? ` → ${signal.dir}` : ''}`)
+
+      if (signal) {
+        const advice = accountAdvice(signal.dir, accountsByTicker[ticker] || [])
+        const institutions = [...(institutionsByTicker[ticker] || [])].join(',') || null
+        const row = {
+          ticker, signal: signal.dir, reasons: signal.reasons,
+          est_recovery_text: signal.est, account_advice: advice, price: ind.price,
+        }
+        // Try with both optional columns, then drop whichever the DB doesn't have yet
+        // (installs that haven't re-run supabase/schema.sql) and retry.
+        let { error } = await db.from('etf_signals').insert({ ...row, asset_name: name, institutions })
+        if (error?.message?.includes('asset_name')) {
+          console.warn('  etf_signals.asset_name missing (re-run supabase/schema.sql) — saving without the name')
+          ;({ error } = await db.from('etf_signals').insert({ ...row, institutions }))
+        }
+        if (error?.message?.includes('institutions')) {
+          console.warn('  etf_signals.institutions missing (re-run supabase/schema.sql) — saving without it')
+          ;({ error } = await db.from('etf_signals').insert(row))
+        }
+        if (error) throw new Error(error.message)
+        fired.push({ ticker, name, dir: signal.dir, reasons: signal.reasons, est: signal.est, advice, price: ind.price, currency })
 
         // Candidate-universe ticker with a fresh setup, not already tracked —
         // start watching it from here on, recording why.

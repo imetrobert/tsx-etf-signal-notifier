@@ -1,4 +1,4 @@
-[scripts/run-signals.js lines 1-501; generated piece, edit scripts/run-signals.js itself]
+[scripts/run-signals.js lines 1-484; generated piece, edit scripts/run-signals.js itself]
 // Daily TSX ETF signal engine.
 // Fetches price history from Yahoo Finance, computes trend (50/200-day MA)
 // and valuation-stretch indicators, writes a price snapshot and any fired
@@ -13,7 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor } from '../src/lib/fundProxies.js'
-import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue } from '../src/lib/signalRules.js'
+import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue, chartPoints } from '../src/lib/signalRules.js'
 // Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
 
 // Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
@@ -473,30 +473,13 @@ async function main() {
       })
       if (pErr) throw new Error(pErr.message)
 
+      // One year of closes and averages for the chart under each holding (never fails the run).
+      const { error: hErr } = await db.from('etf_price_history').upsert({
+        ticker, points: chartPoints(series), updated_at: new Date().toISOString(),
+      })
+      if (hErr) console.warn(`  chart history save failed for ${ticker} (run supabase/schema.sql): ${hErr.message}`)
+
       const { error: sErr } = await db.from('etf_signal_state').upsert({
         ticker, last_state: stateKey, updated_at: new Date().toISOString(),
       })
       if (sErr) throw new Error(sErr.message)
-
-      console.log(`  ${assetLabel(ticker, name)}: ${ind.price.toFixed(2)} ${currency}, MA50 ${ind.ma50.toFixed(2)}, MA200 ${ind.ma200.toFixed(2)} (${ind.pctVsMa200 >= 0 ? '+' : ''}${ind.pctVsMa200.toFixed(1)}%), state ${stateKey}${signal ? ` → ${signal.dir}` : ''}`)
-
-      if (signal) {
-        const advice = accountAdvice(signal.dir, accountsByTicker[ticker] || [])
-        const institutions = [...(institutionsByTicker[ticker] || [])].join(',') || null
-        const row = {
-          ticker, signal: signal.dir, reasons: signal.reasons,
-          est_recovery_text: signal.est, account_advice: advice, price: ind.price,
-        }
-        // Try with both optional columns, then drop whichever the DB doesn't have yet
-        // (installs that haven't re-run supabase/schema.sql) and retry.
-        let { error } = await db.from('etf_signals').insert({ ...row, asset_name: name, institutions })
-        if (error?.message?.includes('asset_name')) {
-          console.warn('  etf_signals.asset_name missing (re-run supabase/schema.sql) — saving without the name')
-          ;({ error } = await db.from('etf_signals').insert({ ...row, institutions }))
-        }
-        if (error?.message?.includes('institutions')) {
-          console.warn('  etf_signals.institutions missing (re-run supabase/schema.sql) — saving without it')
-          ;({ error } = await db.from('etf_signals').insert(row))
-        }
-        if (error) throw new Error(error.message)
-        fired.push({ ticker, name, dir: signal.dir, reasons: signal.reasons, est: signal.est, advice, price: ind.price, currency })
