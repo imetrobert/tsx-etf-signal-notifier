@@ -313,3 +313,40 @@ insert into etf_watchlist (ticker) values
   ('XEQT.TO'), ('VEQT.TO'), ('XIC.TO'), ('VFV.TO'),
   ('ZSP.TO'), ('XIU.TO'), ('ZAG.TO'), ('VGRO.TO')
 on conflict (ticker) do nothing;
+
+-- Last year of daily closes with the 50- and 200-day averages, one row per ticker, written by the
+-- signal job (scripts/run-signals.js) for the price chart under each holding. points =
+-- { d: [dates], c: [closes], m50: [...], m200: [...] }. Kept out of etf_prices so the dashboard
+-- does not load every chart; a chart is fetched only when a holding's details are opened.
+create table if not exists etf_price_history (
+  ticker text primary key,
+  points jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table etf_price_history enable row level security;
+drop policy if exists "etf_price_history select (etf)" on etf_price_history;
+create policy "etf_price_history select (etf)" on etf_price_history
+  for select to authenticated using (public.has_app_access('etf'));
+grant select on public.etf_price_history to authenticated;
+grant all on public.etf_price_history to service_role;
+
+-- Target mix (percent of the account in each asset class) per account, set on the dashboard's
+-- "Target mix" card. account is RRSP, TFSA, LIRA or NON_REG. See src/lib/assetMix.js.
+create table if not exists etf_targets (
+  account text primary key,
+  stocks numeric not null default 0,
+  bonds numeric not null default 0,
+  cash numeric not null default 0,
+  other numeric not null default 0,
+  updated_at timestamptz not null default now()
+);
+alter table etf_targets enable row level security;
+drop policy if exists "etf_targets all (etf)" on etf_targets;
+create policy "etf_targets all (etf)" on etf_targets
+  for all to authenticated using (public.has_app_access('etf')) with check (public.has_app_access('etf'));
+grant select, insert, update, delete on public.etf_targets to authenticated;
+grant all on public.etf_targets to service_role;
+
+-- What a holding counts as in the target mix, when the automatic guess from its name is wrong:
+-- STOCKS, BONDS, CASH, BALANCED (60/40), GROWTH (80/20), CONSERVATIVE (40/60) or OTHER. Null = automatic.
+alter table etf_holdings add column if not exists asset_class text;

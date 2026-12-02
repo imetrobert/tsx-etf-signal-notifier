@@ -12,7 +12,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor } from '../src/lib/fundProxies.js'
-import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue } from '../src/lib/signalRules.js'
+import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue, chartPoints } from '../src/lib/signalRules.js'
 // Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
 
 // Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
@@ -471,6 +471,12 @@ async function main() {
         updated_at: new Date().toISOString(),
       })
       if (pErr) throw new Error(pErr.message)
+
+      // One year of closes and averages for the chart under each holding (never fails the run).
+      const { error: hErr } = await db.from('etf_price_history').upsert({
+        ticker, points: chartPoints(series), updated_at: new Date().toISOString(),
+      })
+      if (hErr) console.warn(`  chart history save failed for ${ticker} (run supabase/schema.sql): ${hErr.message}`)
 
       const { error: sErr } = await db.from('etf_signal_state').upsert({
         ticker, last_state: stateKey, updated_at: new Date().toISOString(),

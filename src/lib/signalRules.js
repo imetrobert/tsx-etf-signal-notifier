@@ -65,3 +65,23 @@ export function lastFredValue(csv, back = 0) {
   if (!Number.isFinite(v)) throw new Error('no usable number in the FRED answer')
   return v
 }
+
+// The last ~year of trading days for the chart: dates, closes and the 50/200-day averages (rolling sums).
+export function chartPoints(series, days = 252) {
+  const closes = series.map(d => d.close)
+  const start = Math.max(0, closes.length - days)
+  const out = { d: [], c: [], m50: [], m200: [] }
+  let s50 = 0, s200 = 0
+  for (let i = 0; i < closes.length; i++) {
+    s50 += closes[i]; s200 += closes[i]
+    if (i >= 50) s50 -= closes[i - 50]
+    if (i >= 200) s200 -= closes[i - 200]
+    if (i < start) continue
+    const r = v => Math.round(v * 100) / 100
+    out.d.push(new Date(series[i].date).toISOString().slice(0, 10))
+    out.c.push(r(closes[i]))
+    out.m50.push(i >= 49 ? r(s50 / 50) : null)
+    out.m200.push(i >= 199 ? r(s200 / 200) : null)
+  }
+  return out
+}

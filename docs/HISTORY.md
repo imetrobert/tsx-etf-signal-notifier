@@ -21,3 +21,8 @@ invest.imetrobert.com (repo tsx-etf-signal-notifier; NOT etf.imetrobert.com): TS
 - Hourly runs can no longer overlap (concurrency in `daily-signals.yml`).
 - Dashboard: a clear "Last updated <day, date, time> (Toronto time)" banner at the top, which turns into a warning when an hourly run is more than 90 minutes overdue on a weekday (`src/lib/runFreshness.js`).
 - Tests: `scripts/test-signal-rules.mjs` added to `npm test`.
+
+## 2026-12-02: holding details and target mix
+- Each holding has a Details button: a one-year price chart with the 50- and 200-day averages (new table etf_price_history, written by the job), a "Why no alert?" list showing how far it is from each alert, and what it counts as in the target mix.
+- New "Target mix" card: stocks / bonds / cash / other per account against a target he sets (new table etf_targets), with a plain hint when off by more than 5 points (tax note for non-registered).
+- New column etf_holdings.asset_class. All in supabase/schema.sql with grants and has_app_access(etf) policies; applied by the Apply Supabase schema workflow on merge.
