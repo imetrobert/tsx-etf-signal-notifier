@@ -8,9 +8,11 @@ commit a secret (service-role key and EmailJS keys live in Actions secrets). Fre
 No code. In the app: Import tab (Manulife or Wealthsimple export) or Watchlist tab.
 
 ## 2. Make alerts more or less sensitive
-`scripts/run-signals.js`: `STRETCH_PCT` at the top (alert when price is this % above or below its
-200-day average; default 10). Smaller = more alerts. Dedupe goes through `etf_signal_state`; do not
-remove that.
+`src/lib/signalRules.js`: `STRETCH_PCT` (alert when price is this % above or below its 200-day
+average; default 10). Smaller = more alerts. `STRETCH_EXIT_PCT` (default 8) is where the alert state
+ends again: keep it about 2 below `STRETCH_PCT`, or a price sitting at the line repeats the same alert
+every hour. `TREND_BAND_PCT` (0.25) does the same for the golden/death cross. Run `npm test` after a
+change. Dedupe goes through `etf_signal_state`; do not remove that.
 
 ## 3. Add or remove ETFs the daily job scans for new ideas
 `scripts/run-signals.js`: the `CANDIDATE_UNIVERSE` array (Yahoo symbols like `XIC.TO`). A candidate

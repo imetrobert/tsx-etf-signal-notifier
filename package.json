@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "signals": "node scripts/run-signals.js",
-    "test": "node scripts/test-holdings-import.mjs"
+    "test": "node scripts/test-holdings-import.mjs && node scripts/test-signal-rules.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

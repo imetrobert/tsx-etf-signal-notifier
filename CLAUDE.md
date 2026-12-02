@@ -16,18 +16,18 @@ Actions secrets, Phone-only maintenance, Custom domain) — read only the sectio
 - Alerts dedupe through `etf_signal_state`; do not remove that when editing the engine.
 
 ## Where things are
-- Signal engine: `scripts/run-signals.js` (tunables such as `STRETCH_PCT` at the top)
+- Signal engine: `scripts/run-signals.js`; thresholds and hysteresis (`STRETCH_PCT`, `STRETCH_EXIT_PCT`, `TREND_BAND_PCT`) and the market-regime rule in `src/lib/signalRules.js` (tested by `scripts/test-signal-rules.mjs`, part of `npm test`)
 - UI: `src/components/*` (Dashboard, Watchlist, SignalHistory, ImportHoldings, Pension, Settings)
 - Helpers: `src/lib/*` (funds, tickers, holdingsExport, returns, portfolioVol, bellPension)
 - DB: `supabase/schema.sql`; price refresh function `supabase/functions/refresh-prices/`
 - Workflows: `daily-signals.yml` (weekdays, hourly 13–21 UTC + 21:30), `deploy.yml`,
   `apply-schema.yml` (when schema.sql changes)
-- Tests: `npm test` (holdings import)
+- Tests: `npm test` (holdings import, signal rules, last-updated banner); `node scripts/test-job.mjs` (whole job, simulated)
 
 ## Cheap-change guide
 - Step-by-step recipes for the usual edits: `docs/common-edits.md` (open it first).
 - Holdings/watchlist changes: in the app, never in code.
-- Alert sensitivity: edit one constant in `scripts/run-signals.js`, commit to main.
+- Alert sensitivity: edit one constant in `src/lib/signalRules.js` (`STRETCH_PCT`, keep `STRETCH_EXIT_PCT` about 2 below it), run `npm test`, commit to main.
 - Schedule: edit the `cron:` lines in `daily-signals.yml` (UTC).
 - Copy/text: edit the one component; Pages redeploys on push.
 

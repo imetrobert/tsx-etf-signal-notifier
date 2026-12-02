@@ -13,6 +13,11 @@ on:
         type: boolean
         default: false
 
+# A late hourly run must not overlap the next one (both would compare against the same stored state).
+concurrency:
+  group: daily-signals
+  cancel-in-progress: false
+
 jobs:
   signals:
     runs-on: ubuntu-latest
