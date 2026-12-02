@@ -26,3 +26,6 @@ invest.imetrobert.com (repo tsx-etf-signal-notifier; NOT etf.imetrobert.com): TS
 - Each holding has a Details button: a one-year price chart with the 50- and 200-day averages (new table etf_price_history, written by the job), a "Why no alert?" list showing how far it is from each alert, and what it counts as in the target mix.
 - New "Target mix" card: stocks / bonds / cash / other per account against a target he sets (new table etf_targets), with a plain hint when off by more than 5 points (tax note for non-registered).
 - New column etf_holdings.asset_class. All in supabase/schema.sql with grants and has_app_access(etf) policies; applied by the Apply Supabase schema workflow on merge.
+
+## 2026-12-02: change-file robot
+- Fixes from free Claude now arrive as change files pasted into changes/ (guide: docs/CHANGE-FILES.md in aiwithrobert-root). .github/workflows/apply-changes.yml calls the shared robot, which runs this repo's checks and restarts its build/deploy workflows. Robert never hand-edits code on the iPhone.
