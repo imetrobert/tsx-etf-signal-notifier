@@ -1,0 +1,256 @@
+[src/components/ImportHoldings.jsx lines 608-862; generated piece, edit src/components/ImportHoldings.jsx itself]
+
+        {result && (
+          <div className="card">
+            <h2>Import applied</h2>
+            <div className="signal-reasons">
+              {result.added} added, {result.adjusted} adjusted, {result.removed} removed{result.costs > 0 ? `, ${result.costs} cost basis update${result.costs === 1 ? '' : 's'}` : ''}{result.income > 0 ? ', statement income saved' : ''}.
+            </div>
+            {result.problems.length > 0 && (
+              <div className="err">
+                {result.problems.length} row(s) failed:
+                {result.problems.map((p, i) => <div key={i}>{p}</div>)}
+              </div>
+            )}
+            {!result.remembered && (
+              <div className="notice">
+                Your holdings were updated, but the tickers you entered couldn't
+                be remembered for next month — re-run supabase/schema.sql to
+                add the etf_fund_map and etf_statement_imports tables.
+              </div>
+            )}
+            <div className="muted" style={{ marginTop: 6 }}>
+              New funds won't show a price or signal until the next daily run
+              picks them up.
+            </div>
+          </div>
+        )}
+
+        {sections.map((section, sIdx) => {
+          const changes = section.rows.filter(r => r.action !== 'none')
+          return (
+            <div className="card" key={section.key}>
+              <h2>
+                {instName(section.institution)}: {section.sources.map(s => [s.label, s.number].filter(Boolean).join(' ')).join(' + ')}
+              </h2>
+              <div className="form-row" style={{ marginBottom: 10 }}>
+                <div>
+                  <label className="field-label">Account in this app</label>
+                  <select value={section.accountType} onChange={e => setSectionAccount(sIdx, e.target.value)}>
+                    <option value="">Choose…</option>
+                    {ACCOUNTS.map(a => <option key={a.code} value={a.code}>{a.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">Statement value</label>
+                  <div className="signal-reasons" style={{ fontFamily: 'var(--mono)' }}>
+                    {Object.entries(section.totals).map(([cur, amt]) =>
+                      `${amt.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`
+                    ).join(' · ')}
+                  </div>
+                </div>
+              </div>
+              {section.sources.length > 1 && (
+                <div className="muted" style={{ marginBottom: 8 }}>
+                  These {section.sources.length} statement accounts both map to{' '}
+                  {section.accountType ? acctLabel(section.accountType) : 'one app account'}, so
+                  they're compared together — a fund held in both counts once, with the units added up.
+                </div>
+              )}
+              {!section.accountType && (
+                <div className="notice">
+                  Pick which account this is before importing — it decides which
+                  holdings are compared, adjusted and removed.
+                </div>
+              )}
+              {section.accountType && changes.length === 0 && (
+                <div className="empty">
+                  Nothing changed — every fund on this statement already matches
+                  your {acctLabel(section.accountType)} holdings.
+                </div>
+              )}
+              {section.accountType && (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style={{ width: 26 }}></th>
+                        <th>Fund</th>
+                        <th className="num">Units</th>
+                        <th>Ticker</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...section.rows].sort((a, b) =>
+                        (a.action === 'none' ? 1 : 0) - (b.action === 'none' ? 1 : 0)
+                      ).map(row => {
+                        const needsTicker = row.action === 'add' && !row.ticker.trim()
+                        return (
+                          <tr key={row.key}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                style={{ width: 'auto' }}
+                                checked={row.include}
+                                disabled={row.action === 'none' || needsTicker}
+                                onChange={e => updateRow(sIdx, row.key, { include: e.target.checked })}
+                              />
+                            </td>
+                            <td>
+                              <span className={`tag ${ACTION_TAG[row.action]}`}>{ACTION_LABEL[row.action]}</span>{' '}
+                              {row.statementName}
+                              {row.action !== 'remove' && (
+                                <>
+                                  <br />
+                                  <input
+                                    style={{ fontSize: 12, padding: '4px 6px', marginTop: 4 }}
+                                    value={row.nickname}
+                                    placeholder="Nickname shown in alerts"
+                                    onChange={e => updateRow(sIdx, row.key, { nickname: e.target.value, nicknameEdited: true })}
+                                  />
+                                </>
+                              )}
+                            </td>
+                            <td className="num">
+                              {row.action === 'remove' ? (
+                                <span className="muted">{fmtUnits(row.previousShares)} → gone</span>
+                              ) : row.action === 'adjust' ? (
+                                <>{fmtUnits(row.previousShares)} → <strong>{fmtUnits(row.quantity)}</strong></>
+                              ) : (
+                                fmtUnits(row.quantity)
+                              )}
+                              {row.marketValue != null && (
+                                <><br /><span className="muted">
+                                  {fmtCad.format(row.marketValue)}
+                                  {row.currency && row.currency !== 'CAD' ? ` ${row.currency}` : ''}
+                                </span></>
+                              )}
+                              {row.costPlan ? (
+                                <><br /><span className="muted" title="Cost basis (ACB) that will be saved">
+                                  ACB {fmtCad.format(row.costPlan.cost)}
+                                  {row.currency && row.currency !== 'CAD' ? ` ${row.currency}` : ''}
+                                  {' · '}{SOURCE_LABEL[row.costPlan.source]}
+                                </span></>
+                              ) : row.needsCost ? (
+                                <><br /><span className="tag watch">needs cost</span></>
+                              ) : null}
+                            </td>
+                            <td>
+                              {row.action === 'add' ? (
+                                <>
+                                  <input
+                                    style={{ fontSize: 12, padding: '4px 6px', fontFamily: 'var(--mono)' }}
+                                    value={row.ticker}
+                                    placeholder="0P00007xxx"
+                                    onChange={e => {
+                                      const ticker = e.target.value
+                                      updateRow(sIdx, row.key, {
+                                        ticker, tickerEdited: true,
+                                        include: !!ticker.trim(),
+                                      })
+                                    }}
+                                  />
+                                  {needsTicker && !lookups[row.key] && (
+                                    <div style={{ marginTop: 4 }}>
+                                      <button className="btn small secondary" onClick={() => findTicker(row)}>
+                                        Find ticker
+                                      </button>
+                                    </div>
+                                  )}
+                                  {lookups[row.key]?.loading && (
+                                    <div className="muted" style={{ marginTop: 4 }}>
+                                      <span className="spin" /> Searching…
+                                    </div>
+                                  )}
+                                  {lookups[row.key] && !lookups[row.key].loading && (
+                                    <div style={{ marginTop: 4 }}>
+                                      <div className="muted">Searched “{lookups[row.key].query}”</div>
+                                      {lookups[row.key].results?.map(hit => (
+                                        <button
+                                          key={hit.symbol}
+                                          className="btn small secondary"
+                                          style={{ margin: '3px 3px 0 0', textAlign: 'left' }}
+                                          onClick={() => updateRow(sIdx, row.key, {
+                                            ticker: hit.symbol, tickerEdited: true, include: true,
+                                            nickname: row.nicknameEdited ? row.nickname : (hit.name || row.nickname),
+                                          })}
+                                        >
+                                          <span className="ticker">{hit.symbol}</span> {hit.name}
+                                        </button>
+                                      ))}
+                                      {!lookups[row.key].results?.length && (
+                                        <div className="muted">
+                                          {lookups[row.key].error || 'Nothing found — enter the ticker or FundSERV code by hand.'}{' '}
+                                          <a
+                                            href={`https://www.theglobeandmail.com/investing/markets/funds/finder/`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                          >Fund finder</a>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="ticker">{displayTicker(row.ticker)}</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+        {sections.length > 0 && (
+          <div className="card">
+            {blocked > 0 && (
+              <div className="notice">
+                {blocked} new fund{blocked > 1 ? 's' : ''} still need{blocked > 1 ? '' : 's'} a
+                ticker. Fill them in to include them, or leave them — the rest
+                will still import.
+              </div>
+            )}
+            {clashingAccounts.length > 0 && (
+              <div className="notice">
+                Two sections above are both set to {clashingAccounts.join(' and ')}. Give them
+                different accounts — as it stands each would remove the other's funds.
+              </div>
+            )}
+            <button
+              className="btn"
+              onClick={apply}
+              disabled={applying || pending + incomeToSave.length === 0 || noAccount || clashingAccounts.length > 0}
+            >
+              {applying ? 'Applying…' : `Apply ${pending + incomeToSave.length} change${pending + incomeToSave.length === 1 ? '' : 's'}`}
+            </button>
+            <div className="muted" style={{ marginTop: 6 }}>
+              Nothing has been saved yet. Applying makes this export your
+              {instName(institution)} holdings for the account{sections.length > 1 ? 's' : ''} above —
+              units set to its values, checked funds removed — and remembers each
+              ticker you entered for next month.
+            </div>
+          </div>
+        )}
+
+        {imports.length > 0 && (
+          <div className="card">
+            <h2>Previous imports</h2>
+            {imports.map(i => (
+              <div key={i.id} className="signal-meta">
+                {instName(i.institution || 'MANULIFE')} · Statement {fmtStatementDate(i.statement_date)} ·{' '}
+                {i.account_type ? acctLabel(i.account_type) : i.account_number} ·{' '}
+                {(i.summary?.applied || []).length} change(s) · imported{' '}
+                {fmtImportDate(i.created_at)}
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+    </>
+  )
+}

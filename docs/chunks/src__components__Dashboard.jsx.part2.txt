@@ -1,0 +1,124 @@
+[src/components/Dashboard.jsx lines 584-706; generated piece, edit src/components/Dashboard.jsx itself]
+                            {fmtCad.format(c.value)} now vs {fmtCad.format(c.cost)} cost · {c.count} holding{c.count === 1 ? '' : 's'}
+                            {c.without > 0 ? ` · ${c.without} without a cost yet` : ''}
+                            {c.estimated > 0 ? ` · ${c.estimated} with an estimated cost` : ''}
+                          </div>
+                          {c.ret.annualized != null && (
+                            <div className="muted">
+                              Rate of return ≈{' '}
+                              <span style={{ color: gainColor(c.ret.annualized) }}>
+                                {c.ret.annualized >= 0 ? '+' : ''}{(c.ret.annualized * 100).toFixed(1)}%/yr
+                              </span>
+                              {' '}over the last {formatHeld(c.ret.years)} on average (weighted by cost)
+                              {' '}· {c.ret.dated} of {c.count} holdings dated
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      <div className="muted" style={{ marginTop: 6 }}>
+                        Gain = today's value minus cost. Inside an RRSP or TFSA this is performance only — it isn't a taxable gain.
+                        The yearly rate assumes each holding was bought in one go on its “held since” date (use the average date if you added to it over time) and leaves out any cash payouts you didn't reinvest.
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        {!loading && rows.length > 0 && anyPrice && (
+          <div className="card">
+            <h2>Send to retirement planner</h2>
+            <p className="muted">
+              Today’s market value per account, plus the non-registered gain against
+              your ACB, in the format your retirement planner imports. Everything is
+              read from the holdings above; nothing is uploaded.
+            </p>
+            {hasUsd && (
+              <div style={{ marginBottom: 10 }}>
+                <label className="field-label">USD → CAD rate (for your US-listed holdings)</label>
+                <input
+                  value={usdCad}
+                  onChange={e => changeUsdCad(e.target.value)}
+                  inputMode="decimal"
+                  style={{ maxWidth: 120 }}
+                />
+              </div>
+            )}
+            {PLANNER_ROWS.map(a => {
+              const acc = plannerExport.accounts[a.code]
+              if (!acc.holdings) return null
+              return (
+                <div key={a.code} style={{ padding: '6px 0', borderBottom: '1px solid var(--ledger-line)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: 13 }}>{a.label}</span>
+                    <span style={{ fontFamily: 'var(--mono)' }}>{fmtCad.format(acc.marketValue)}</span>
+                  </div>
+                  {a.code === 'NON_REG' && acc.income && (
+                    <div className="muted">
+                      Taxable income ≈ {fmtCad.format(acc.income.annualized)} a year
+                      (<strong>{acc.income.yieldPct}% of its value</strong>, from {fmtCad.format(acc.income.ytd)} to {acc.income.periodEnd})
+                    </div>
+                  )}
+                  {a.code === 'NON_REG' && plannerExport.planner.nonRegCapitalGainsPct != null && (
+                    <div className="muted">
+                      ACB {fmtCad.format(acc.acb)} · unrealized gain {fmtGain(acc.gain)} ·
+                      <strong> {plannerExport.planner.nonRegCapitalGainsPct}% of its value</strong> is gain
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            {plannerExport.pension && (
+              <div style={{ padding: '6px 0', borderBottom: '1px solid var(--ledger-line)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 13 }}>Bell DC pension</span>
+                  <span style={{ fontFamily: 'var(--mono)' }}>{fmtCad.format(plannerExport.pension.marketValue)}</span>
+                </div>
+                <div className="muted">
+                  As of {plannerExport.pension.asOf}
+                  {plannerExport.pension.annualContribution != null ? ` · about ${fmtCad.format(plannerExport.pension.annualContribution)} a year contributed (you + Bell)` : ''}
+                  {' '}· entered separately in the planner, not in the holdings above
+                </div>
+              </div>
+            )}
+            {plannerExport.volatility && (
+              <div style={{ padding: '6px 0', borderBottom: '1px solid var(--ledger-line)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 13 }}>Portfolio volatility</span>
+                  <span style={{ fontFamily: 'var(--mono)' }}>{plannerExport.volatility.annualVolPct}% a year</span>
+                </div>
+                <div className="muted">
+                  Measured from your holdings’ own price history — {plannerExport.volatility.months} months
+                  ({plannerExport.volatility.window}), {plannerExport.volatility.coveragePct}% of value measured
+                  {plannerExport.portfolioStats && plannerExport.portfolioStats.proxyPct > 0 ? ` (${plannerExport.portfolioStats.ownCoveragePct}% own history + ${plannerExport.portfolioStats.proxyPct}% via stand-in ETFs)` : ''}
+                  {plannerExport.volatility.worst12mPct != null ? ` · worst 12 months ${plannerExport.volatility.worst12mPct}%` : ''}
+                </div>
+                {plannerExport.portfolioStats && (
+                  <div className="muted">
+                    Year-by-year check: {plannerExport.portfolioStats.calendarYearVolPct != null ? `${plannerExport.portfolioStats.calendarYearVolPct}% across ${plannerExport.portfolioStats.calendarYears.length} calendar years` : 'not enough full years yet'}
+                    {plannerExport.portfolioStats.volLongPct != null ? ` · ${plannerExport.portfolioStats.volLongPct}% over the longest history (${Math.round(plannerExport.portfolioStats.monthsLong / 12 * 10) / 10} yrs)` : ''}
+                  </div>
+                )}
+              </div>
+            )}
+            {plannerExport.warnings.map((w, i) => <div key={i} className="notice" style={{ marginTop: 8 }}>{w}</div>)}
+            <div className="muted" style={{ marginTop: 8 }}>{plannerExport.notTracked}</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <button className="btn" onClick={copyPlannerExport}>Copy for planner</button>
+              <button className="btn secondary" onClick={downloadPlannerExport}>Download .json</button>
+            </div>
+            {exportNote && <div className="muted" style={{ marginTop: 8 }}>{exportNote}</div>}
+            <textarea
+              id="plannerExportBox"
+              readOnly
+              value={plannerJson}
+              style={{ width: '100%', height: 90, marginTop: 10, fontFamily: 'var(--mono)', fontSize: 11 }}
+            />
+          </div>
+        )}
+      </main>
+    </>
+  )
+}
