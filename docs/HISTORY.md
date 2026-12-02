@@ -13,3 +13,11 @@ invest.imetrobert.com (repo tsx-etf-signal-notifier; NOT etf.imetrobert.com): TS
 - Security fix 2026-11-14: every etf_ table had an open "any signed-in user" policy next to has_app_access('etf'); the 12 open policies were dropped and schema.sql was rewritten to use has_app_access('etf') only. schema.sql auto-applies on push (apply-schema.yml) and must stay idempotent.
 - Upgraded 2026-11-28 to React 19, Vite 8, pdfjs-dist 6, tesseract.js 7. npm test has one timezone-dependent failure in Toronto time only (passes in UTC and CI).
 - run-signals.js fails with a clear message naming SUPABASE_SERVICE_ROLE_KEY if the key is rejected. Its schedule also keeps the shared Supabase project busy (the claims app has no keep-alive for this reason).
+
+## 2026-12-02: audit fixes
+- Repeat alerts: the job runs hourly on the live price, so a price sitting at the 10% line or a 50/200-day cross flipped in and out and re-sent the same alert. Hysteresis added in `src/lib/signalRules.js`: a dip or stretched state starts at 10% and ends only back inside 8%; the trend flips only when the 50-day crosses the 200-day by 0.25%.
+- False "market regime changed" emails: a gauge whose feed was down counted as calm and could lower the level. Missing data now never lowers it (`settleRegime`), and a FRED or Bank of Canada outage page is an error instead of NaN.
+- Alert emails show the security's own currency (US-listed holdings said CAD).
+- Hourly runs can no longer overlap (concurrency in `daily-signals.yml`).
+- Dashboard: a clear "Last updated <day, date, time> (Toronto time)" banner at the top, which turns into a warning when an hourly run is more than 90 minutes overdue on a weekday (`src/lib/runFreshness.js`).
+- Tests: `scripts/test-signal-rules.mjs` added to `npm test`.

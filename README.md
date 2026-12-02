@@ -294,8 +294,8 @@ rest; the daily job writes via the service-role key.
   manually: Actions → "Apply Supabase schema" → Run workflow.
 - **Run signals now**: repo → Actions → "Daily ETF signals" → Run workflow
   (check "Send a test email" to verify delivery).
-- **Change alert sensitivity**: edit `STRETCH_PCT` at the top of
-  `scripts/run-signals.js` in the GitHub web editor; committing to main is all
+- **Change alert sensitivity**: edit `STRETCH_PCT` (and `STRETCH_EXIT_PCT`, about 2 lower) in
+  `src/lib/signalRules.js` in the GitHub web editor; committing to main is all
   it takes (the job reads the file fresh each run).
 - **Change schedule**: edit the `cron:` line in
   `.github/workflows/daily-signals.yml` (UTC time).

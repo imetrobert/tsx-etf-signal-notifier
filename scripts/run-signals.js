@@ -12,8 +12,8 @@
 import { createClient } from '@supabase/supabase-js'
 import { portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor } from '../src/lib/fundProxies.js'
-
-const STRETCH_PCT = 10 // alert when price is this % above/below its 200-day MA
+import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue } from '../src/lib/signalRules.js'
+// Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
 
 // Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
 // holdings/watchlist. One showing a fresh golden-cross or dip signal gets
@@ -99,24 +99,7 @@ function assetLabel(ticker, name) {
 
 // ---------- indicators ----------
 
-function sma(values, n, endIdx) {
-  if (endIdx + 1 < n) return null
-  let s = 0
-  for (let i = endIdx - n + 1; i <= endIdx; i++) s += values[i]
-  return s / n
-}
-
-function computeIndicators(series) {
-  const closes = series.map(d => d.close)
-  const last = closes.length - 1
-  const price = closes[last]
-  const ma50 = sma(closes, 50, last)
-  const ma200 = sma(closes, 200, last)
-  const pctVsMa200 = (price / ma200 - 1) * 100
-  const trend = ma50 >= ma200 ? 'GOLDEN' : 'DEATH'
-  const stretch = pctVsMa200 <= -STRETCH_PCT ? 'LOW' : pctVsMa200 >= STRETCH_PCT ? 'HIGH' : 'NONE'
-  return { price, ma50, ma200, pctVsMa200, trend, stretch, priceDate: series[last].date }
-}
+// sma() and computeIndicators() are in src/lib/signalRules.js (tested by scripts/test-signal-rules.mjs).
 
 // ---------- hold-time estimates ----------
 
@@ -261,6 +244,7 @@ async function fetchMarketRegime() {
     const obs = (j.observations || []).filter(o => o['BD.CDN.2YR.DQ.YLD']?.v && o['BD.CDN.10YR.DQ.YLD']?.v)
     const last = obs[obs.length - 1]
     const spread = parseFloat(last['BD.CDN.10YR.DQ.YLD'].v) - parseFloat(last['BD.CDN.2YR.DQ.YLD'].v)
+    if (!Number.isFinite(spread)) throw new Error('no usable yields in the Bank of Canada answer')
     const inverted = spread < 0
     if (inverted) flags++
     gauges.push({
@@ -276,9 +260,8 @@ async function fetchMarketRegime() {
   // 2. US high-yield credit spreads (FRED BAMLH0A0HYM2): stress when high or widening fast
   try {
     const csv = await (await fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2')).text()
-    const rows = csv.trim().split('\n').slice(1).map(l => l.split(',')).filter(r => r[1] && r[1] !== '.')
-    const latest = parseFloat(rows[rows.length - 1][1])
-    const threeMonthsAgo = parseFloat(rows[Math.max(0, rows.length - 64)][1])
+    const latest = lastFredValue(csv)
+    const threeMonthsAgo = lastFredValue(csv, 63)
     const elevated = latest >= 5
     const widening = latest - threeMonthsAgo >= 0.75
     if (elevated || widening) flags++
@@ -297,8 +280,7 @@ async function fetchMarketRegime() {
   // 3. Sahm Rule recession indicator (FRED SAHMREALTIME): triggered at >= 0.50
   try {
     const csv = await (await fetch('https://fred.stlouisfed.org/graph/fredgraph.csv?id=SAHMREALTIME')).text()
-    const rows = csv.trim().split('\n').slice(1).map(l => l.split(',')).filter(r => r[1] && r[1] !== '.')
-    const latest = parseFloat(rows[rows.length - 1][1])
+    const latest = lastFredValue(csv)
     const triggered = latest >= 0.5
     if (triggered) flags++
     gauges.push({
@@ -311,8 +293,7 @@ async function fetchMarketRegime() {
     gauges.push({ name: 'Sahm Rule (US recession indicator)', value: 'unavailable', status: e.message, warn: false })
   }
 
-  const level = flags >= 2 ? 'CAUTION' : flags === 1 ? 'WATCH' : 'NORMAL'
-  return { level, flags, gauges }
+  return { flags, gauges }
 }
 
 function regimeNote(dir, level) {
@@ -378,7 +359,7 @@ async function sendEmail(signals, regime, regimeChange) {
   const content = regimeChangeBlock + signals.map(s =>
     `<div style="margin-bottom:18px">
       <strong>${esc(s.name || displaySymbol(s.ticker))} — ${s.dir === 'BUY' ? 'BUY' : 'SELL / TRIM'}</strong>
-      (${s.price.toFixed(2)} CAD)<br/>
+      (${s.price.toFixed(2)} ${s.currency || 'CAD'})<br/>
       ${s.name ? `<span style="color:#888;font-size:12px">${esc(s.ticker)}</span><br/>` : ''}
       ${esc(s.reasons)}<br/>
       <em>${s.est}</em><br/>
@@ -431,11 +412,14 @@ async function main() {
   const lastStates = Object.fromEntries(states.data.map(r => [r.ticker, r.last_state]))
   console.log(`Evaluating ${tickers.length} tickers: ${tickers.join(', ')}`)
 
-  const regime = await fetchMarketRegime()
+  const priorRegime = lastStates['_MARKET_REGIME'] ?? null
+  const measuredRegime = await fetchMarketRegime()
+  const settled = settleRegime(measuredRegime.gauges, priorRegime)
+  const regime = { ...measuredRegime, level: settled.level, flags: settled.flags }
+  if (settled.partial) console.log('Market regime: a gauge was unavailable — missing data never lowers the level, so no false "regime changed" alert.')
   console.log(`Market regime: ${regime.level} (${regime.flags} caution flag(s))`)
   for (const g of regime.gauges) console.log(`  ${g.name}: ${g.value} — ${g.status}`)
 
-  const priorRegime = lastStates['_MARKET_REGIME'] ?? null
   const regimeChange = priorRegime && priorRegime !== regime.level
     ? { from: priorRegime, to: regime.level }
     : null
@@ -469,7 +453,7 @@ async function main() {
         if (nameErr) console.warn(`  fund_name backfill failed for ${ticker}: ${nameErr.message}`)
       }
 
-      const ind = computeIndicators(series)
+      const ind = computeIndicators(series, lastStates[ticker] ?? null)
       const { stateKey, signal: rawSignal } = evaluate(ticker, assetLabel(ticker, name), ind, lastStates[ticker] ?? null, series)
       // A SELL/trim alert is meaningless for something not actually owned —
       // watchlist and auto-scanned candidates only ever get BUY alerts.
@@ -514,7 +498,7 @@ async function main() {
           ;({ error } = await db.from('etf_signals').insert(row))
         }
         if (error) throw new Error(error.message)
-        fired.push({ ticker, name, dir: signal.dir, reasons: signal.reasons, est: signal.est, advice, price: ind.price })
+        fired.push({ ticker, name, dir: signal.dir, reasons: signal.reasons, est: signal.est, advice, price: ind.price, currency })
 
         // Candidate-universe ticker with a fresh setup, not already tracked —
         // start watching it from here on, recording why.

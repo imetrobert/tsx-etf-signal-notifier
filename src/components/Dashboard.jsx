@@ -1,3 +1,4 @@
+import { isRunStale } from '../lib/runFreshness.js'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { normalizeTicker, displayTicker, fmtCad } from '../lib/tickers'
@@ -271,10 +272,26 @@ export default function Dashboard() {
   const lastEtfUpdated = priceEntries.filter(([t]) => !isFund(t)).map(([, p]) => p.updated_at).sort().pop()
   const lastFundNavDate = priceEntries.filter(([t]) => isFund(t)).map(([, p]) => p.price_date).filter(Boolean).sort().pop()
 
+  // One clear "last updated" line at the top (2026-12-02). The job writes the market regime on every run,
+  // even when some prices fail, so the newer of the two times is when the job last ran.
+  const lastRun = [lastEtfUpdated, regime?.updated_at].filter(Boolean).sort().pop()
+  const fmtFull = iso => new Date(iso).toLocaleString('en-CA', {
+    timeZone: 'America/Toronto', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  })
+  const runStale = lastRun ? isRunStale(lastRun, new Date()) : false
+
   return (
     <>
       <Navbar subtitle="Notification-only — never places trades" onRefresh={refresh} refreshing={refreshing} />
       <main>
+        <div className="notice" id="lastUpdated" style={runStale ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}>
+          {lastRun
+            ? <><strong>Last updated {fmtFull(lastRun)}</strong> (Toronto time)
+                {runStale
+                  ? <> · No update since then although one was due: the hourly job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+                  : <span className="muted"> · updates every hour, 9 am to 5 pm on weekdays</span>}</>
+            : 'Not updated yet: prices appear after the first run of the daily job.'}
+        </div>
         {refreshNote && <div className="notice">{refreshNote}</div>}
         {regime && (
           <div className="card">
