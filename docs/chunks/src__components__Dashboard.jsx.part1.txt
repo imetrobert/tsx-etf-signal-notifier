@@ -1,4 +1,4 @@
-[src/components/Dashboard.jsx lines 1-581; generated piece, edit src/components/Dashboard.jsx itself]
+[src/components/Dashboard.jsx lines 1-581; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
 import { isRunStale } from '../lib/runFreshness.js'
 import HoldingDetails from './HoldingDetails'
 import TargetMix from './TargetMix'

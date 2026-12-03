@@ -1,4 +1,4 @@
-[scripts/run-signals.js lines 485-605; generated piece, edit scripts/run-signals.js itself]
+[scripts/run-signals.js lines 485-605; generated piece: copy FIND text from here; the change file names scripts/run-signals.js]
 
       console.log(`  ${assetLabel(ticker, name)}: ${ind.price.toFixed(2)} ${currency}, MA50 ${ind.ma50.toFixed(2)}, MA200 ${ind.ma200.toFixed(2)} (${ind.pctVsMa200 >= 0 ? '+' : ''}${ind.pctVsMa200.toFixed(1)}%), state ${stateKey}${signal ? ` → ${signal.dir}` : ''}`)
 

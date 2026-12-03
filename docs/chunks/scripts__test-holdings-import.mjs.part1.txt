@@ -1,4 +1,4 @@
-[scripts/test-holdings-import.mjs lines 1-341; generated piece, edit scripts/test-holdings-import.mjs itself]
+[scripts/test-holdings-import.mjs lines 1-341; generated piece: copy FIND text from here; the change file names scripts/test-holdings-import.mjs]
 // Tests for the holdings import: reading the account site's export, turning
 // broker symbols into the ones Yahoo indexes, expanding the abbreviated fund
 // names, and diffing what the broker reports against what is on file.

@@ -1,4 +1,4 @@
-[scripts/test-holdings-import.mjs lines 342-612; generated piece, edit scripts/test-holdings-import.mjs itself]
+[scripts/test-holdings-import.mjs lines 342-612; generated piece: copy FIND text from here; the change file names scripts/test-holdings-import.mjs]
 
   // USD: value converted at the rate, cost taken from the CAD book value.
   const usd = buildPlannerExport([row('NON_REG', 1000, 1300, { currency: 'USD', book_cost: 900 })], { usdCad: 1.4, now })

@@ -1,4 +1,4 @@
-[scripts/run-signals.js lines 1-484; generated piece, edit scripts/run-signals.js itself]
+[scripts/run-signals.js lines 1-484; generated piece: copy FIND text from here; the change file names scripts/run-signals.js]
 // Daily TSX ETF signal engine.
 // Fetches price history from Yahoo Finance, computes trend (50/200-day MA)
 // and valuation-stretch indicators, writes a price snapshot and any fired

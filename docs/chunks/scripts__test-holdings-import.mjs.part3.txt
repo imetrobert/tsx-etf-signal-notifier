@@ -1,4 +1,4 @@
-[scripts/test-holdings-import.mjs lines 613-723; generated piece, edit scripts/test-holdings-import.mjs itself]
+[scripts/test-holdings-import.mjs lines 613-723; generated piece: copy FIND text from here; the change file names scripts/test-holdings-import.mjs]
 
   // The whole table copied as text (cells on separate lines or tab-separated), both rows labelled.
   const full = `Fund name\tAsset mix\tNumber of units\tMarket value
