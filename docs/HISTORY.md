@@ -33,3 +33,6 @@ invest.imetrobert.com (repo tsx-etf-signal-notifier; NOT etf.imetrobert.com): TS
 
 ## 2026-12-03: holdings fit the phone without sideways scrolling
 The 7-column holdings table forced a sideways scroll on phones. At 640px and under it now shows one card per holding (name and value on top, account and institution tags, shares at price, then Edit / remove / Details buttons). CSS only in the last block of src/index.css (class `holdings` on the Dashboard table, `details-row` on the Details row); the table is unchanged on wider screens. Holding Details no longer needs its old sticky-width workaround.
+
+## 2026-12-03: "no access" screen
+- An account signed in without a grant for this app used to see an empty app (the database already hid all data through has_app_access). The app now checks has_app_access on sign-in and shows a "no access" message with Sign out instead (React apps: src/components/AccessGate.jsx wrapping the signed-in routes; Claims: enterApp() in index.html). The public invoice link stays open. Found when the separate administrator login (platform admin only, no app grants) opened the ETF app empty.
