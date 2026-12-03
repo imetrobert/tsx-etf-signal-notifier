@@ -22,9 +22,7 @@ export default function HoldingDetails({ row, price, state, onSaved }) {
     onSaved && onSaved()
   }
   return (
-    // The holdings table is wider than a phone screen and scrolls sideways; without this the details would be
-    // as wide as the table and get cut off. Pinned to the visible area and sized to the screen so text wraps.
-    <div style={{ padding: '8px 2px 12px', position: 'sticky', left: 0, width: 'calc(100vw - 64px)', maxWidth: 640, boxSizing: 'border-box', whiteSpace: 'normal' }}>
+    <div style={{ padding: '8px 2px 12px', width: '100%', boxSizing: 'border-box', whiteSpace: 'normal' }}>
       {points === undefined ? <div className="muted">Loading chart…</div> : <PriceChart points={points} currency={row.currency} />}
       <div style={{ marginTop: 8 }}>
         <strong style={{ fontSize: 13 }}>Why no alert?</strong>

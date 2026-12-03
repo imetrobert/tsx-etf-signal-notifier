@@ -189,3 +189,34 @@ td.num, th.num { text-align: right; font-family: var(--mono); }
   background: #fff; transition: left .15s ease; box-shadow: 0 1px 2px rgba(0,0,0,.25);
 }
 .switch.on .switch-knob { left: 21px; }
+
+/* ── Phones: holdings table becomes one card per holding (no sideways scrolling) ── */
+@media (max-width: 640px) {
+  html, body { overflow-x: hidden; }
+  main { padding: 10px; }
+  .card { padding: 14px 12px; }
+  .holdings, .holdings tbody { display: block; width: 100%; }
+  .holdings thead { display: none; }
+  .holdings tbody tr {
+    display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 8px; row-gap: 2px;
+    padding: 10px 0; border-bottom: 1px solid var(--ledger-line);
+  }
+  .holdings tbody tr:last-child { border-bottom: none; }
+  .holdings tbody td { display: block; padding: 0; border: none; min-width: 0; }
+  .holdings tbody td:nth-child(1) { order: 1; flex: 1 1 46%; font-size: 15px; }
+  .holdings tbody td:nth-child(6) { order: 2; flex: 0 0 50%; text-align: right; font-size: 14px; }
+  .holdings tbody td:nth-child(2), .holdings tbody td:nth-child(3) { order: 3; flex: none; }
+  .holdings tbody td:nth-child(4) { order: 4; flex: none; text-align: left; font-size: 12.5px; }
+  .holdings tbody td:nth-child(4)::after { content: " shares"; color: var(--muted); font-family: var(--sans); }
+  .holdings tbody td:nth-child(5) { order: 5; flex: none; text-align: left; font-size: 12.5px; }
+  .holdings tbody td:nth-child(5)::before { content: "@ "; color: var(--muted); }
+  .holdings tbody td:nth-child(7) { order: 6; flex: 1 1 100%; text-align: left; margin-top: 6px; white-space: normal !important; }
+  .holdings tbody td:nth-child(7) br { display: none; }
+  .holdings tbody td:nth-child(7) .btn { margin: 0 6px 0 0 !important; }
+  .holdings tbody tr.details-row { display: block; padding: 0; }
+  .holdings tbody tr.details-row td { display: block; width: 100%; }
+  .holdings .btn.small { padding: 9px 14px; font-size: 13px; }
+  .table-wrap table:not(.holdings) td, .table-wrap table:not(.holdings) th { padding-left: 4px; padding-right: 4px; }
+  .form-row > div { min-width: 0; flex: 1 1 100%; }
+  .filter-row { gap: 6px; }
+}
