@@ -434,7 +434,7 @@ export default function Dashboard() {
                 </div>
               )}
               <div className="table-wrap">
-                <table>
+                <table className="holdings">
                   <thead>
                     <tr>
                       <th>ETF / Fund</th>
@@ -573,7 +573,7 @@ export default function Dashboard() {
                         </td>
                       </tr>
                       {openId === r.id && (
-                        <tr><td colSpan={7}><HoldingDetails row={r} price={prices[r.ticker]} state={states[r.ticker] ?? null} onSaved={load} /></td></tr>
+                        <tr className="details-row"><td colSpan={7}><HoldingDetails row={r} price={prices[r.ticker]} state={states[r.ticker] ?? null} onSaved={load} /></td></tr>
                       )}
                       </Fragment>
                     ))}
