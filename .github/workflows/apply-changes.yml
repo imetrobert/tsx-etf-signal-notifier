@@ -17,5 +17,5 @@ jobs:
     uses: imetrobert/aiwithrobert-root/.github/workflows/apply-changes-reusable.yml@main
     with:
       setup: "npm ci --silent --no-audit --no-fund"
-      check: "npm test"
+      check: "npm test && VITE_SUPABASE_URL=https://example.supabase.co VITE_SUPABASE_ANON_KEY=build-check npx vite build --outDir /tmp/robot-build --emptyOutDir --logLevel error"
       dispatch: "deploy.yml chunks.yml apply-schema.yml@supabase/schema.sql"
