@@ -19,11 +19,11 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   inc, vol, rnd, normal, build, gen, trendSeries
 - part 3: lines 613-723 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__test-holdings-import.mjs.part3.txt
 
-## src/components/Dashboard.jsx (39 KB, 740 lines)
+## src/components/Dashboard.jsx (40 KB, 740 lines)
 
-- part 1: lines 1-583 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part1.txt
+- part 1: lines 1-581 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part1.txt
   acctLabel, instLabel, instShort, isFund, addHolding, saveEdit, remove, isCad, summarize, fmtGain, gainColor, changeUsdCad, copyPlannerExport, downloadPlannerExport, applyBulkHeldSince, fmtTime, fmtNavDate, fmtFull
-- part 2: lines 584-740 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part2.txt
+- part 2: lines 582-740 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part2.txt
 
 ## src/components/ImportHoldings.jsx (41 KB, 862 lines)
 

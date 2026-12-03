@@ -1,4 +1,6 @@
-[src/components/Dashboard.jsx lines 584-740; generated piece, edit src/components/Dashboard.jsx itself]
+[src/components/Dashboard.jsx lines 582-740; generated piece, edit src/components/Dashboard.jsx itself]
+              </div>
+              {anyPrice && (
                 <>
                   {acctFilter === 'ALL' && instFilter === 'ALL' && accountTotals.length > 1 && accountTotals.map(a => (
                     <div key={a.code} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
