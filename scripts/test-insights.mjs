@@ -2,7 +2,7 @@
 // (src/lib/whyNoAlert.js) and the chart points the job saves (chartPoints). Part of `npm test`.
 import { assetClassOf, currentMix, rebalanceHints } from '../src/lib/assetMix.js'
 import { whyNoAlert } from '../src/lib/whyNoAlert.js'
-import { chartPoints } from '../src/lib/signalRules.js'
+import { chartPoints, STRETCH_PCT } from '../src/lib/signalRules.js'
 let fails = 0
 const ok = (name, cond) => { if (!cond) { fails++; console.log('  FAIL ' + name) } else console.log('  ok   ' + name) }
 
@@ -23,8 +23,9 @@ ok('non-registered tax note', rebalanceHints(mix, { stocks: 40, bonds: 60, cash:
 
 const p = { ma50: 103, ma200: 100, pct_vs_ma200: -4 }
 const w = whyNoAlert(p, 'GOLDEN|NONE', true)
-ok('distance to dip alert', w.some(l => /6\.0 points to go/.test(l)))
-ok('distance to trim alert', w.some(l => /14\.0 points to go/.test(l)))
+// Expected distances follow the alert setting, so changing STRETCH_PCT (recipe 2) keeps this test valid.
+ok('distance to dip alert', w.some(l => l.includes(`below the average: ${(STRETCH_PCT - 4).toFixed(1)} points to go`)))
+ok('distance to trim alert', w.some(l => l.includes(`above the average: ${(STRETCH_PCT + 4).toFixed(1)} points to go`)))
 ok('trend explained', w.some(l => /Trend is up/.test(l)))
 ok('watchlist never trims', whyNoAlert(p, 'GOLDEN|NONE', false).some(l => /never gets a trim/.test(l)))
 ok('dip already sent', whyNoAlert({ ma50: 90, ma200: 100, pct_vs_ma200: -11 }, 'DEATH|LOW', true).some(l => /already sent/.test(l)))
