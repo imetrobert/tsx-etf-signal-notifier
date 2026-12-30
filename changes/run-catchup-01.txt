@@ -1,0 +1,193 @@
+@@@ FILE: src/lib/runWindow.js
+@@@ FIND
+export const EVENING_CRON = '30 21 * * 1-5'
+
+export function shouldRun(event) {
+  const cron = event && typeof event.schedule === 'string' ? event.schedule.trim().replace(/\s+/g, ' ') : null
+  if (!cron) return { run: true, why: event ? 'a manual run' : 'no event payload, treated as a manual run' }
+  const [minute, hour] = cron.split(' ')
+  if (minute === '30' && hour === '21') return { run: true, why: `the evening run (${cron})` }
+  return { run: false, why: `scheduled run ${cron} is not the evening one` }
+}
+@@@ REPLACE
+export const EVENING_CRON = '30 21 * * 1-5'
+// GitHub delays and drops scheduled runs, so the evening run may start hours late or not at all. Until this long after
+// a due evening slot, an hourly run keeps out of the way instead of racing it.
+export const CATCHUP_GRACE_MS = 3 * 60 * 60 * 1000
+
+// The most recent evening slot that is already well past, or null when none is due yet.
+export function lastDueEvening(now = new Date()) {
+  const STEP = 30 * 60 * 1000, nowMs = now.getTime()
+  for (let t = Math.floor(nowMs / STEP) * STEP, i = 0; i < 4 * 48; i++, t -= STEP) {
+    const d = new Date(t), day = d.getUTCDay()
+    if (day >= 1 && day <= 5 && d.getUTCHours() === 21 && d.getUTCMinutes() === 30 && nowMs - t > CATCHUP_GRACE_MS) return t
+  }
+  return null
+}
+
+// Which run does the work? The evening run, a manual run, and, since a scheduled run can go missing entirely, an hourly
+// run as a catch-up when the evening run that was due never happened. lastCheckIso is when the job last really ran (the
+// market regime row it writes); an unknown last check counts as a catch-up, because checking beats skipping.
+export function shouldRun(event, opts = {}) {
+  const cron = event && typeof event.schedule === 'string' ? event.schedule.trim().replace(/\s+/g, ' ') : null
+  if (!cron) return { run: true, why: event ? 'a manual run' : 'no event payload, treated as a manual run' }
+  const [minute, hour] = cron.split(' ')
+  if (minute === '30' && hour === '21') return { run: true, why: `the evening run (${cron})` }
+  const due = lastDueEvening(opts.now ? new Date(opts.now) : new Date())
+  if (due === null) return { run: false, why: `scheduled run ${cron} is not the evening one, and no evening run is due yet` }
+  const dueIso = new Date(due).toISOString()
+  const last = opts.lastCheckIso ? new Date(opts.lastCheckIso).getTime() : null
+  if (last === null) return { run: true, why: `a catch-up: there is no record of a check, and the evening run due at ${dueIso} has not happened` }
+  if (last < due) return { run: true, why: `a catch-up: the last check was ${new Date(last).toISOString()} and the evening run due at ${dueIso} has not happened` }
+  return { run: false, why: `scheduled run ${cron} is not the evening one, and the evening run due at ${dueIso} has already happened` }
+}
+@@@ END
+
+@@@ FILE: scripts/run-signals.js
+@@@ FIND
+// One run a day, in the evening (2026-12-30): the workflow still starts on its hourly cron and on its 21:30 UTC
+// cron, so every run that is not the evening one exits here, before it touches Yahoo or the database. The decision
+// comes from the cron string in the event payload, so GitHub's late starts do not change which run works
+// (src/lib/runWindow.js). A manual run from the Actions tab always does the work.
+{
+  let event = null
+  try { if (process.env.GITHUB_EVENT_PATH) event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
+  const decision = shouldRun(event)
+  if (!decision.run) {
+    console.log(`Skipped: ${decision.why}. Nothing fetched, nothing written; the evening run does the work.`)
+    process.exit(0)
+  }
+  console.log(`Running: ${decision.why}.`)
+}
+@@@ REPLACE
+// One run a day, in the evening (2026-12-30). The workflow starts on its hourly cron and on its 21:30 UTC cron, so the
+// job decides which run does the work, from the cron string in the event payload (src/lib/runWindow.js). The decision
+// needs one fact from the database — when the job last really ran — so it is made just below, once the client exists.
+// A manual run from the Actions tab always does the work.
+let event = null
+try { if (process.env.GITHUB_EVENT_PATH) event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
+let decision = null
+@@@ END
+
+@@@ FILE: scripts/run-signals.js
+@@@ FIND
+const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+// ---------- data fetch ----------
+@@@ REPLACE
+const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+// Which run does the work (2026-12-30). The last real check is the market regime row the job writes on every run that
+// does the work, so a run GitHub never started leaves the answer "the evening run is still missing" and an hourly run
+// catches up. Every decision is recorded as the row `_LAST_RUN` in etf_signal_state, so the app can say what happened
+// and a skipped run is never invisible.
+{
+  const { data: regimeRow } = await db.from('etf_market_regime').select('updated_at').maybeSingle()
+  decision = shouldRun(event, { lastCheckIso: regimeRow ? regimeRow.updated_at : null })
+  const { error } = await db.from('etf_signal_state').upsert({
+    ticker: '_LAST_RUN', last_state: `${decision.run ? 'ran' : 'skipped'}: ${decision.why}`, updated_at: new Date().toISOString(),
+  })
+  if (error) console.error(`could not record this run in etf_signal_state: ${error.message}`)
+  if (!decision.run) {
+    console.log(`Skipped: ${decision.why}. Nothing fetched; the evening run does the work.`)
+    process.exit(0)
+  }
+  console.log(`Running: ${decision.why}.`)
+}
+
+// ---------- data fetch ----------
+@@@ END
+
+@@@ FILE: scripts/run-signals.js
+@@@ FIND
+  if (failures.length) console.warn(`Completed with ${failures.length} failure(s).`)
+}
+@@@ REPLACE
+  if (failures.length) console.warn(`Completed with ${failures.length} failure(s).`)
+  // The market regime row already says when the job last ran; this says which run it was, for the dashboard and for
+  // anyone reading the table later.
+  const { error: lastRunErr } = await db.from('etf_signal_state').upsert({
+    ticker: '_LAST_RUN', last_state: `ran: ${decision.why}`, updated_at: new Date().toISOString(),
+  })
+  if (lastRunErr) console.warn(`could not record this run in etf_signal_state: ${lastRunErr.message}`)
+}
+@@@ END
+
+@@@ FILE: src/components/Dashboard.jsx
+@@@ FIND
+  const [regime, setRegime] = useState(null)
+@@@ REPLACE
+  const [regime, setRegime] = useState(null)
+  const [lastAttempt, setLastAttempt] = useState(null)   // the last run's decision, from etf_signal_state._LAST_RUN
+@@@ END
+
+@@@ FILE: src/components/Dashboard.jsx
+@@@ FIND
+    supabase.from('etf_signal_state').select('ticker, last_state').then(({ data }) => {
+      setStates(Object.fromEntries((data || []).map(x => [x.ticker, x.last_state])))
+    })
+@@@ REPLACE
+    supabase.from('etf_signal_state').select('ticker, last_state, updated_at').then(({ data }) => {
+      setStates(Object.fromEntries((data || []).map(x => [x.ticker, x.last_state])))
+      const attempt = (data || []).find(x => x.ticker === '_LAST_RUN')
+      setLastAttempt(attempt ? { state: attempt.last_state, at: attempt.updated_at } : null)
+    })
+@@@ END
+
+@@@ FILE: src/components/Dashboard.jsx
+@@@ FIND
+                {runStale
+                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+@@@ REPLACE
+                {runStale
+                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md). {lastAttempt ? ` The last attempt, ${fmtFull(lastAttempt.at)}: ${String(lastAttempt.state).split(',')[0]}.` : ''}</>
+@@@ END
+
+@@@ FILE: scripts/test-signal-rules.mjs
+@@@ FIND
+// Which run works (one a day, in the evening since 2026-12-30).
+ok('the evening cron does the work', shouldRun({ schedule: '30 21 * * 1-5' }).run === true)
+ok('an hourly cron skips', shouldRun({ schedule: '0 13-21 * * 1-5' }).run === false)
+ok('any other schedule skips', shouldRun({ schedule: '0 8 1,15 * *' }).run === false)
+ok('extra spaces in the cron still count', shouldRun({ schedule: ' 30  21  * * 1-5 ' }).run === true)
+ok('a manual run does the work', shouldRun({}).run === true)
+ok('no payload at all does the work', shouldRun(null).run === true)
+@@@ REPLACE
+// Which run works (one a day, in the evening since 2026-12-30; an hourly run only as a catch-up when the evening run
+// that was due never happened, because GitHub drops and delays scheduled runs).
+const wedNoon = new Date('2026-12-02T15:00:00Z')   // Wednesday 10am Toronto: no evening run due yet
+const wedLate = new Date('2026-12-02T23:00:00Z')   // Wednesday 6pm: the 21:30 slot is 1.5h past, inside the grace
+const thuNoon = new Date('2026-12-03T15:00:00Z')   // Thursday 10am: Wednesday's evening run is 17.5h past
+const afterWed = '2026-12-02T21:35:00Z'            // the check Wednesday's evening run would have written
+const beforeWed = '2026-12-01T21:35:00Z'           // the check from Tuesday's evening run
+ok('the evening cron does the work', shouldRun({ schedule: '30 21 * * 1-5' }).run === true)
+ok('an hourly cron skips when the evening run already happened', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: afterWed, now: thuNoon }).run === false)
+ok('an hourly cron skips while no evening run is due yet', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: beforeWed, now: wedNoon }).run === false)
+ok('an hourly cron does not race a late evening run', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: beforeWed, now: wedLate }).run === false)
+ok('an hourly cron catches up when the evening run was missed', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: beforeWed, now: thuNoon }).run === true)
+ok('an unknown last check counts as a catch-up', shouldRun({ schedule: '0 13-21 * * 1-5' }, { now: thuNoon }).run === true)
+ok('any other schedule skips', shouldRun({ schedule: '0 8 1,15 * *' }, { lastCheckIso: afterWed, now: thuNoon }).run === false)
+ok('extra spaces in the cron still count', shouldRun({ schedule: ' 30  21  * * 1-5 ' }).run === true)
+ok('a manual run does the work', shouldRun({}).run === true)
+ok('no payload at all does the work', shouldRun(null).run === true)
+@@@ END
+
+@@@ FILE: CLAUDE.md
+@@@ FIND
+- Workflows: `daily-signals.yml` (starts hourly on weekdays; only the 21:30 UTC run does the work, see `src/lib/runWindow.js`), `deploy.yml`,
+@@@ REPLACE
+- Workflows: `daily-signals.yml` (starts hourly on weekdays; the 21:30 UTC run does the work and an hourly run only as a catch-up when that run never happened, see `src/lib/runWindow.js`), `deploy.yml`,
+@@@ END
+
+@@@ FILE: CLAUDE.md
+@@@ FIND
+- Schedule: which run works is `EVENING_CRON` in `src/lib/runWindow.js` (UTC), kept in step with
+@@@ REPLACE
+- Schedule: which run works is `EVENING_CRON` in `src/lib/runWindow.js` (UTC), and an hourly run catches up when the evening
+  run due 3 hours earlier never happened (`CATCHUP_GRACE_MS`); every decision is written to `etf_signal_state` as the row
+  `_LAST_RUN`, which the dashboard shows when an update is missing. Keep it in step with
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: a missed evening run no longer means no check at all (change file run-catchup-01). GitHub fires only a fraction of this workflow's crons and hours late (12 runs over six days, none of them at the 21:30 slot), so with the evening-only guard an evening fire that never came left the app with no update at all. Now an hourly run does the work as a catch-up when the evening run due three hours earlier never happened (`lastDueEvening` and `CATCHUP_GRACE_MS` in `src/lib/runWindow.js`), the decision is made after the client exists because it reads the last real check from `etf_market_regime.updated_at`, and every decision is recorded as the `_LAST_RUN` row in `etf_signal_state` so a skipped run is visible: the dashboard names the last attempt when the update is stale. Tests: six new cases in `scripts/test-signal-rules.mjs` (due/not due, late evening run, missed evening run, unknown last check). No workflow file touched.
+@@@ END
