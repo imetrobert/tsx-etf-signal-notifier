@@ -5,11 +5,11 @@ then open ONLY that piece's link. Each piece is about 25 KB. To change code, cop
 text from the piece into a change file (FIND) for the REAL file named below, never docs/chunks/.
 Rebuilt automatically on every push (workflow "Chunks for free Claude").
 
-## scripts/run-signals.js (30 KB, 605 lines)
+## scripts/run-signals.js (31 KB, 622 lines)
 
-- part 1: lines 1-484 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part1.txt
+- part 1: lines 1-490 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part1.txt
   fetchHistory, displaySymbol, assetLabel, recoveryEstimate, reversionEstimate, evaluate, accountAdvice, fetchMarketRegime, obs, regimeNote, regimeHtml, esc, sendEmail, main, insts, signal
-- part 2: lines 485-605 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part2.txt
+- part 2: lines 491-622 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part2.txt
 
 ## scripts/test-holdings-import.mjs (55 KB, 723 lines)
 
@@ -21,9 +21,9 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
 
 ## src/components/Dashboard.jsx (40 KB, 740 lines)
 
-- part 1: lines 1-581 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part1.txt
+- part 1: lines 1-580 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part1.txt
   acctLabel, instLabel, instShort, isFund, addHolding, saveEdit, remove, isCad, summarize, fmtGain, gainColor, changeUsdCad, copyPlannerExport, downloadPlannerExport, applyBulkHeldSince, fmtTime, fmtNavDate, fmtFull
-- part 2: lines 582-740 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part2.txt
+- part 2: lines 581-740 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part2.txt
 
 ## src/components/ImportHoldings.jsx (41 KB, 862 lines)
 

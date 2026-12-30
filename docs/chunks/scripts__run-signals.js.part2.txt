@@ -1,4 +1,15 @@
-[scripts/run-signals.js lines 485-605; generated piece: copy FIND text from here; the change file names scripts/run-signals.js]
+[scripts/run-signals.js lines 491-622; generated piece: copy FIND text from here; the change file names scripts/run-signals.js]
+
+      // One year of closes and averages for the chart under each holding (never fails the run).
+      const { error: hErr } = await db.from('etf_price_history').upsert({
+        ticker, points: chartPoints(series), updated_at: new Date().toISOString(),
+      })
+      if (hErr) console.warn(`  chart history save failed for ${ticker} (run supabase/schema.sql): ${hErr.message}`)
+
+      const { error: sErr } = await db.from('etf_signal_state').upsert({
+        ticker, last_state: stateKey, updated_at: new Date().toISOString(),
+      })
+      if (sErr) throw new Error(sErr.message)
 
       console.log(`  ${assetLabel(ticker, name)}: ${ind.price.toFixed(2)} ${currency}, MA50 ${ind.ma50.toFixed(2)}, MA200 ${ind.ma200.toFixed(2)} (${ind.pctVsMa200 >= 0 ? '+' : ''}${ind.pctVsMa200.toFixed(1)}%), state ${stateKey}${signal ? ` → ${signal.dir}` : ''}`)
 

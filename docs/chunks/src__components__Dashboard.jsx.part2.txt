@@ -1,4 +1,5 @@
-[src/components/Dashboard.jsx lines 582-740; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
+[src/components/Dashboard.jsx lines 581-740; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
+                </table>
               </div>
               {anyPrice && (
                 <>

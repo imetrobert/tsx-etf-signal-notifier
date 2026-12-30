@@ -1,4 +1,4 @@
-[src/components/Dashboard.jsx lines 1-581; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
+[src/components/Dashboard.jsx lines 1-580; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
 import { isRunStale } from '../lib/runFreshness.js'
 import HoldingDetails from './HoldingDetails'
 import TargetMix from './TargetMix'
@@ -297,8 +297,8 @@ export default function Dashboard() {
           {lastRun
             ? <><strong>Last updated {fmtFull(lastRun)}</strong> (Toronto time)
                 {runStale
-                  ? <> · No update since then although one was due: the hourly job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
-                  : <span className="muted"> · updates every hour, 9 am to 5 pm on weekdays</span>}</>
+                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+                  : <span className="muted"> · updates once each weekday evening, after the close</span>}</>
             : 'Not updated yet: prices appear after the first run of the daily job.'}
         </div>
         {refreshNote && <div className="notice">{refreshNote}</div>}
@@ -579,4 +579,3 @@ export default function Dashboard() {
                       </Fragment>
                     ))}
                   </tbody>
-                </table>
