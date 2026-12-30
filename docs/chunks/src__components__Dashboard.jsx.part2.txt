@@ -1,4 +1,12 @@
-[src/components/Dashboard.jsx lines 581-740; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
+[src/components/Dashboard.jsx lines 576-743; generated piece: copy FIND text from here; the change file names src/components/Dashboard.jsx]
+                        </td>
+                      </tr>
+                      {openId === r.id && (
+                        <tr className="details-row"><td colSpan={7}><HoldingDetails row={r} price={prices[r.ticker]} state={states[r.ticker] ?? null} onSaved={load} /></td></tr>
+                      )}
+                      </Fragment>
+                    ))}
+                  </tbody>
                 </table>
               </div>
               {anyPrice && (

@@ -5,11 +5,12 @@ then open ONLY that piece's link. Each piece is about 25 KB. To change code, cop
 text from the piece into a change file (FIND) for the REAL file named below, never docs/chunks/.
 Rebuilt automatically on every push (workflow "Chunks for free Claude").
 
-## scripts/run-signals.js (31 KB, 622 lines)
+## scripts/run-signals.js (32 KB, 639 lines)
 
-- part 1: lines 1-490 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part1.txt
-  fetchHistory, displaySymbol, assetLabel, recoveryEstimate, reversionEstimate, evaluate, accountAdvice, fetchMarketRegime, obs, regimeNote, regimeHtml, esc, sendEmail, main, insts, signal
-- part 2: lines 491-622 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part2.txt
+- part 1: lines 1-482 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part1.txt
+  fetchHistory, displaySymbol, assetLabel, recoveryEstimate, reversionEstimate, evaluate, accountAdvice, fetchMarketRegime, obs, regimeNote, regimeHtml, esc, sendEmail, main, insts
+- part 2: lines 483-639 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__run-signals.js.part2.txt
+  signal
 
 ## scripts/test-holdings-import.mjs (55 KB, 723 lines)
 
@@ -19,11 +20,11 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   inc, vol, rnd, normal, build, gen, trendSeries
 - part 3: lines 613-723 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/scripts__test-holdings-import.mjs.part3.txt
 
-## src/components/Dashboard.jsx (40 KB, 740 lines)
+## src/components/Dashboard.jsx (40 KB, 743 lines)
 
-- part 1: lines 1-580 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part1.txt
-  acctLabel, instLabel, instShort, isFund, addHolding, saveEdit, remove, isCad, summarize, fmtGain, gainColor, changeUsdCad, copyPlannerExport, downloadPlannerExport, applyBulkHeldSince, fmtTime, fmtNavDate, fmtFull
-- part 2: lines 581-740 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part2.txt
+- part 1: lines 1-575 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part1.txt
+  acctLabel, instLabel, instShort, isFund, attempt, addHolding, saveEdit, remove, isCad, summarize, fmtGain, gainColor, changeUsdCad, copyPlannerExport, downloadPlannerExport, applyBulkHeldSince, fmtTime, fmtNavDate, fmtFull
+- part 2: lines 576-743 https://raw.githubusercontent.com/imetrobert/tsx-etf-signal-notifier/main/docs/chunks/src__components__Dashboard.jsx.part2.txt
 
 ## src/components/ImportHoldings.jsx (41 KB, 862 lines)
 

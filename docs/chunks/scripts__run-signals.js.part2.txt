@@ -1,4 +1,23 @@
-[scripts/run-signals.js lines 491-622; generated piece: copy FIND text from here; the change file names scripts/run-signals.js]
+[scripts/run-signals.js lines 483-639; generated piece: copy FIND text from here; the change file names scripts/run-signals.js]
+
+      const ind = computeIndicators(series, lastStates[ticker] ?? null)
+      const { stateKey, signal: rawSignal } = evaluate(ticker, assetLabel(ticker, name), ind, lastStates[ticker] ?? null, series)
+      // A SELL/trim alert is meaningless for something not actually owned —
+      // watchlist and auto-scanned candidates only ever get BUY alerts.
+      // State is still tracked either way so the next real change is caught.
+      const signal = (rawSignal?.dir === 'SELL' && !heldTickers.has(ticker)) ? null : rawSignal
+
+      const { error: pErr } = await db.from('etf_prices').upsert({
+        ticker,
+        price: ind.price,
+        currency,
+        price_date: ind.priceDate.toISOString().slice(0, 10),
+        ma50: ind.ma50,
+        ma200: ind.ma200,
+        pct_vs_ma200: ind.pctVsMa200,
+        updated_at: new Date().toISOString(),
+      })
+      if (pErr) throw new Error(pErr.message)
 
       // One year of closes and averages for the chart under each holding (never fails the run).
       const { error: hErr } = await db.from('etf_price_history').upsert({
@@ -128,6 +147,12 @@
     throw new Error('Every ticker failed — check Yahoo availability or ticker symbols.')
   }
   if (failures.length) console.warn(`Completed with ${failures.length} failure(s).`)
+  // The market regime row already says when the job last ran; this says which run it was, for the dashboard and for
+  // anyone reading the table later.
+  const { error: lastRunErr } = await db.from('etf_signal_state').upsert({
+    ticker: '_LAST_RUN', last_state: `ran: ${decision.why}`, updated_at: new Date().toISOString(),
+  })
+  if (lastRunErr) console.warn(`could not record this run in etf_signal_state: ${lastRunErr.message}`)
 }
 
 main().catch(e => { console.error(e); process.exit(1) })
