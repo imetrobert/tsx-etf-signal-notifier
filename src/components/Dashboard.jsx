@@ -34,6 +34,7 @@ export default function Dashboard() {
   const [volStats, setVolStats] = useState(null)
   const [pensionSnap, setPensionSnap] = useState(null)
   const [regime, setRegime] = useState(null)
+  const [lastAttempt, setLastAttempt] = useState(null)   // the last run's decision, from etf_signal_state._LAST_RUN
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshNote, setRefreshNote] = useState('')
@@ -71,8 +72,10 @@ export default function Dashboard() {
       // Latest Bell DC pension snapshot; none until one is added on the Pension tab.
       supabase.from('etf_pension_snapshots').select('*').order('snapshot_date', { ascending: false }).limit(1),
     ])
-    supabase.from('etf_signal_state').select('ticker, last_state').then(({ data }) => {
+    supabase.from('etf_signal_state').select('ticker, last_state, updated_at').then(({ data }) => {
       setStates(Object.fromEntries((data || []).map(x => [x.ticker, x.last_state])))
+      const attempt = (data || []).find(x => x.ticker === '_LAST_RUN')
+      setLastAttempt(attempt ? { state: attempt.last_state, at: attempt.updated_at } : null)
     })
     setPensionSnap(pen.error ? null : (pen.data || [])[0] || null)
     setIncomeSnapshot(inc.error ? null : (inc.data || [])[0] || null)
@@ -296,7 +299,7 @@ export default function Dashboard() {
           {lastRun
             ? <><strong>Last updated {fmtFull(lastRun)}</strong> (Toronto time)
                 {runStale
-                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md). {lastAttempt ? ` The last attempt, ${fmtFull(lastAttempt.at)}: ${String(lastAttempt.state).split(',')[0]}.` : ''}</>
                   : <span className="muted"> · updates once each weekday evening, after the close</span>}</>
             : 'Not updated yet: prices appear after the first run of the daily job.'}
         </div>

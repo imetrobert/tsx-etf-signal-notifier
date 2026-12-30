@@ -44,10 +44,20 @@ ok('FRED outage page is an error, not NaN', threw)
 
 // Last-updated banner: Wed 2026-12-02 15:00 UTC (10 am Toronto) etc.
 const at = s => new Date(s)
-// Which run works (one a day, in the evening since 2026-12-30).
+// Which run works (one a day, in the evening since 2026-12-30; an hourly run only as a catch-up when the evening run
+// that was due never happened, because GitHub drops and delays scheduled runs).
+const wedNoon = new Date('2026-12-02T15:00:00Z')   // Wednesday 10am Toronto: no evening run due yet
+const wedLate = new Date('2026-12-02T23:00:00Z')   // Wednesday 6pm: the 21:30 slot is 1.5h past, inside the grace
+const thuNoon = new Date('2026-12-03T15:00:00Z')   // Thursday 10am: Wednesday's evening run is 17.5h past
+const afterWed = '2026-12-02T21:35:00Z'            // the check Wednesday's evening run would have written
+const beforeWed = '2026-12-01T21:35:00Z'           // the check from Tuesday's evening run
 ok('the evening cron does the work', shouldRun({ schedule: '30 21 * * 1-5' }).run === true)
-ok('an hourly cron skips', shouldRun({ schedule: '0 13-21 * * 1-5' }).run === false)
-ok('any other schedule skips', shouldRun({ schedule: '0 8 1,15 * *' }).run === false)
+ok('an hourly cron skips when the evening run already happened', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: afterWed, now: thuNoon }).run === false)
+ok('an hourly cron skips while no evening run is due yet', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: beforeWed, now: wedNoon }).run === false)
+ok('an hourly cron does not race a late evening run', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: beforeWed, now: wedLate }).run === false)
+ok('an hourly cron catches up when the evening run was missed', shouldRun({ schedule: '0 13-21 * * 1-5' }, { lastCheckIso: beforeWed, now: thuNoon }).run === true)
+ok('an unknown last check counts as a catch-up', shouldRun({ schedule: '0 13-21 * * 1-5' }, { now: thuNoon }).run === true)
+ok('any other schedule skips', shouldRun({ schedule: '0 8 1,15 * *' }, { lastCheckIso: afterWed, now: thuNoon }).run === false)
 ok('extra spaces in the cron still count', shouldRun({ schedule: ' 30  21  * * 1-5 ' }).run === true)
 ok('a manual run does the work', shouldRun({}).run === true)
 ok('no payload at all does the work', shouldRun(null).run === true)

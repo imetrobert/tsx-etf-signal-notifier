@@ -17,20 +17,13 @@ import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue, chart
 import { shouldRun } from '../src/lib/runWindow.js'
 // Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
 
-// One run a day, in the evening (2026-12-30): the workflow still starts on its hourly cron and on its 21:30 UTC
-// cron, so every run that is not the evening one exits here, before it touches Yahoo or the database. The decision
-// comes from the cron string in the event payload, so GitHub's late starts do not change which run works
-// (src/lib/runWindow.js). A manual run from the Actions tab always does the work.
-{
-  let event = null
-  try { if (process.env.GITHUB_EVENT_PATH) event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
-  const decision = shouldRun(event)
-  if (!decision.run) {
-    console.log(`Skipped: ${decision.why}. Nothing fetched, nothing written; the evening run does the work.`)
-    process.exit(0)
-  }
-  console.log(`Running: ${decision.why}.`)
-}
+// One run a day, in the evening (2026-12-30). The workflow starts on its hourly cron and on its 21:30 UTC cron, so the
+// job decides which run does the work, from the cron string in the event payload (src/lib/runWindow.js). The decision
+// needs one fact from the database — when the job last really ran — so it is made just below, once the client exists.
+// A manual run from the Actions tab always does the work.
+let event = null
+try { if (process.env.GITHUB_EVENT_PATH) event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
+let decision = null
 
 // Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
 // holdings/watchlist. One showing a fresh golden-cross or dip signal gets
@@ -72,6 +65,24 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   }
 }
 const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+// Which run does the work (2026-12-30). The last real check is the market regime row the job writes on every run that
+// does the work, so a run GitHub never started leaves the answer "the evening run is still missing" and an hourly run
+// catches up. Every decision is recorded as the row `_LAST_RUN` in etf_signal_state, so the app can say what happened
+// and a skipped run is never invisible.
+{
+  const { data: regimeRow } = await db.from('etf_market_regime').select('updated_at').maybeSingle()
+  decision = shouldRun(event, { lastCheckIso: regimeRow ? regimeRow.updated_at : null })
+  const { error } = await db.from('etf_signal_state').upsert({
+    ticker: '_LAST_RUN', last_state: `${decision.run ? 'ran' : 'skipped'}: ${decision.why}`, updated_at: new Date().toISOString(),
+  })
+  if (error) console.error(`could not record this run in etf_signal_state: ${error.message}`)
+  if (!decision.run) {
+    console.log(`Skipped: ${decision.why}. Nothing fetched; the evening run does the work.`)
+    process.exit(0)
+  }
+  console.log(`Running: ${decision.why}.`)
+}
 
 // ---------- data fetch ----------
 
@@ -617,6 +628,12 @@ async function main() {
     throw new Error('Every ticker failed — check Yahoo availability or ticker symbols.')
   }
   if (failures.length) console.warn(`Completed with ${failures.length} failure(s).`)
+  // The market regime row already says when the job last ran; this says which run it was, for the dashboard and for
+  // anyone reading the table later.
+  const { error: lastRunErr } = await db.from('etf_signal_state').upsert({
+    ticker: '_LAST_RUN', last_state: `ran: ${decision.why}`, updated_at: new Date().toISOString(),
+  })
+  if (lastRunErr) console.warn(`could not record this run in etf_signal_state: ${lastRunErr.message}`)
 }
 
 main().catch(e => { console.error(e); process.exit(1) })

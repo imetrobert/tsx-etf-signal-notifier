@@ -21,7 +21,7 @@ Actions secrets, Phone-only maintenance, Custom domain) — read only the sectio
 - Holding Details (one-year chart `PriceChart.jsx` from table `etf_price_history`, "Why no alert?" `src/lib/whyNoAlert.js`, mix type) in `HoldingDetails.jsx`; Target mix card `TargetMix.jsx` with `src/lib/assetMix.js` (table `etf_targets`, column `etf_holdings.asset_class`). Tests `scripts/test-insights.mjs` (in `npm test`)
 - Helpers: `src/lib/*` (funds, tickers, holdingsExport, returns, portfolioVol, bellPension)
 - DB: `supabase/schema.sql`; price refresh function `supabase/functions/refresh-prices/`
-- Workflows: `daily-signals.yml` (starts hourly on weekdays; only the 21:30 UTC run does the work, see `src/lib/runWindow.js`), `deploy.yml`,
+- Workflows: `daily-signals.yml` (starts hourly on weekdays; the 21:30 UTC run does the work and an hourly run only as a catch-up when that run never happened, see `src/lib/runWindow.js`), `deploy.yml`,
   `apply-schema.yml` (when schema.sql changes)
 - Tests: `npm test` (holdings import, signal rules, last-updated banner); `node scripts/test-job.mjs` (whole job, simulated)
 
@@ -29,7 +29,9 @@ Actions secrets, Phone-only maintenance, Custom domain) — read only the sectio
 - Step-by-step recipes for the usual edits: `docs/common-edits.md` (open it first).
 - Holdings/watchlist changes: in the app, never in code.
 - Alert sensitivity: edit one constant in `src/lib/signalRules.js` (`STRETCH_PCT`, keep `STRETCH_EXIT_PCT` about 2 below it), run `npm test`, commit to main.
-- Schedule: which run works is `EVENING_CRON` in `src/lib/runWindow.js` (UTC), kept in step with
+- Schedule: which run works is `EVENING_CRON` in `src/lib/runWindow.js` (UTC), and an hourly run catches up when the evening
+  run due 3 hours earlier never happened (`CATCHUP_GRACE_MS`); every decision is written to `etf_signal_state` as the row
+  `_LAST_RUN`, which the dashboard shows when an update is missing. Keep it in step with
   `src/lib/runFreshness.js` and the dashboard wording; the `cron:` lines in `daily-signals.yml` only decide
   when GitHub starts a run, and editing them needs a hand edit (the change-file robot refuses workflow files).
 - Copy/text: edit the one component; Pages redeploys on push.
