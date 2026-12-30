@@ -1,0 +1,519 @@
+Change file: one run a day, in the evening. No hand edit needed.
+
+GitHub starts this repo's scheduled runs hours late, so an hourly job was reaching Robert hours after the signal it
+described. He chose one evening run over an outside trigger. This file delivers that without touching
+.github/workflows/: the workflow keeps its cron lines, and the job itself does the work only on the 21:30 UTC run.
+
+How it decides: the cron string that started the run comes in the event payload, so a run GitHub starts hours late,
+even after midnight UTC, is still the run it was scheduled to be. The evening run works whenever it actually starts;
+a late hourly run still skips. A manual run from the Actions tab always works.
+
+What changes:
+- src/lib/runWindow.js (new): EVENING_CRON = '30 21 * * 1-5' and shouldRun(event), the decision above.
+- scripts/run-signals.js: reads GITHUB_EVENT_PATH and exits at the very top on any other scheduled run, before it
+  touches Yahoo or the database, with one log line saying why. Nothing else in the job changes.
+- src/lib/runFreshness.js: one scheduled time, weekdays 21:30 UTC, with a 6-hour grace, so ordinary GitHub lateness
+  and an evening run that slips past midnight are not reported as a problem.
+- src/components/Dashboard.jsx and PriceChart.jsx: "updates once each weekday evening, after the close"; the warning
+  says the evening run was due.
+- src/lib/signalRules.js: the hysteresis note kept true (it described the hourly cadence).
+- scripts/test-signal-rules.mjs: which run works (evening, hourly, another schedule, odd spacing, manual, no payload)
+  and the freshness cases, including a run four hours late and one that slipped past midnight.
+- README.md, CLAUDE.md, docs/common-edits.md: the schedule described as it now behaves, with runWindow.js named as
+  the place to change it.
+- docs/HISTORY.md: one dated entry saying why.
+
+Nothing else changes: signal rules, hysteresis, dedupe, alert emails and the schema are untouched, so a second run
+cannot repeat an alert, and the evening run reads the same end-of-day closes the hourly runs did.
+
+@@@ NEW FILE: src/lib/runWindow.js
+// Which scheduled run does the work? (2026-12-30)
+//
+// Robert chose one check a day, in the evening, after the TSX close. The workflow still starts this job on its
+// hourly cron and on its 21:30 UTC cron, because a workflow file can only be edited by hand; the job decides.
+// The cron string comes from the event payload, so a run GitHub starts hours late (even after midnight UTC) is
+// still the run it was scheduled to be: the evening run works whenever it actually starts, and a late hourly run
+// still skips. A manual run from the Actions tab has no schedule in its payload, so it always does the work.
+// Test: scripts/test-signal-rules.mjs.
+export const EVENING_CRON = '30 21 * * 1-5'
+
+export function shouldRun(event) {
+  const cron = event && typeof event.schedule === 'string' ? event.schedule.trim().replace(/\s+/g, ' ') : null
+  if (!cron) return { run: true, why: event ? 'a manual run' : 'no event payload, treated as a manual run' }
+  const [minute, hour] = cron.split(' ')
+  if (minute === '30' && hour === '21') return { run: true, why: `the evening run (${cron})` }
+  return { run: false, why: `scheduled run ${cron} is not the evening one` }
+}
+@@@ END
+
+@@@ FILE: src/lib/runFreshness.js
+@@@ FIND
+// Is the "last updated" time older than it should be? (Dashboard banner, 2026-12-02)
+// The job runs at the top of every hour 13:00-21:00 UTC and at 21:30 UTC on weekdays (daily-signals.yml).
+// Stale = a run was due more than 90 minutes ago (GitHub can start schedules late) and nothing arrived
+// since that run's time. Weekends and nights are never stale. Test: scripts/test-signal-rules.mjs.
+const STEP = 30 * 60 * 1000
+const GRACE = 90 * 60 * 1000
+
+function isScheduled(t) {
+  const d = new Date(t), day = d.getUTCDay(), h = d.getUTCHours(), m = d.getUTCMinutes()
+  return day >= 1 && day <= 5 && ((m === 0 && h >= 13 && h <= 21) || (m === 30 && h === 21))
+}
+
+export function isRunStale(lastIso, now = new Date()) {
+  const last = new Date(lastIso).getTime(), nowMs = now.getTime()
+  for (let t = Math.floor(nowMs / STEP) * STEP, i = 0; i < 4 * 48; i++, t -= STEP) {
+    if (isScheduled(t) && nowMs - t > GRACE) return last < t - 5 * 60 * 1000
+@@@ REPLACE
+// Is the "last updated" time older than it should be? (Dashboard banner, 2026-12-02; one evening run since 2026-12-30)
+// The job does its work on one run a weekday evening at 21:30 UTC (about 4:30pm EST / 5:30pm EDT), after the TSX
+// close (daily-signals.yml + src/lib/runWindow.js). Stale = that evening's run was due more than GRACE ago and
+// nothing has arrived since. GitHub can start schedules hours late, and an evening run can slip past midnight UTC,
+// so the grace is generous: a warning means the evening update is really missing, not merely running late.
+// Weekends and the rest of the day are never stale. Test: scripts/test-signal-rules.mjs.
+const STEP = 30 * 60 * 1000
+const GRACE = 6 * 60 * 60 * 1000
+
+function isScheduled(t) {
+  const d = new Date(t)
+  return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && d.getUTCHours() === 21 && d.getUTCMinutes() === 30
+}
+
+export function isRunStale(lastIso, now = new Date()) {
+  const last = new Date(lastIso).getTime(), nowMs = now.getTime()
+  for (let t = Math.floor(nowMs / STEP) * STEP, i = 0; i < 4 * 48; i++, t -= STEP) {
+    if (isScheduled(t) && nowMs - t > GRACE) return last < t - 5 * 60 * 1000
+@@@ END
+
+@@@ FILE: scripts/run-signals.js
+@@@ FIND
+// Notification-only: this never places trades.
+//
+// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (required)
+//      EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY,
+//      EMAILJS_PRIVATE_KEY, NOTIFY_EMAIL (optional — email is skipped if absent)
+
+import { createClient } from '@supabase/supabase-js'
+import { portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
+import { proxyFor } from '../src/lib/fundProxies.js'
+import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue, chartPoints } from '../src/lib/signalRules.js'
+// Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
+
+// Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
+// holdings/watchlist. One showing a fresh golden-cross or dip signal gets
+// auto-added to etf_watchlist (source 'AUTO', reason recorded) so it keeps
+// being tracked from then on — no manual curation needed. Never shown to the
+// user directly; it's just the pool candidates are drawn from.
+const CANDIDATE_UNIVERSE = [
+@@@ REPLACE
+// Notification-only: this never places trades.
+//
+// Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (required)
+//      EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY,
+//      EMAILJS_PRIVATE_KEY, NOTIFY_EMAIL (optional — email is skipped if absent)
+
+import fs from 'node:fs'
+import { createClient } from '@supabase/supabase-js'
+import { portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
+import { proxyFor } from '../src/lib/fundProxies.js'
+import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue, chartPoints } from '../src/lib/signalRules.js'
+import { shouldRun } from '../src/lib/runWindow.js'
+// Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
+
+// One run a day, in the evening (2026-12-30): the workflow still starts on its hourly cron and on its 21:30 UTC
+// cron, so every run that is not the evening one exits here, before it touches Yahoo or the database. The decision
+// comes from the cron string in the event payload, so GitHub's late starts do not change which run works
+// (src/lib/runWindow.js). A manual run from the Actions tab always does the work.
+{
+  let event = null
+  try { if (process.env.GITHUB_EVENT_PATH) event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
+  const decision = shouldRun(event)
+  if (!decision.run) {
+    console.log(`Skipped: ${decision.why}. Nothing fetched, nothing written; the evening run does the work.`)
+    process.exit(0)
+  }
+  console.log(`Running: ${decision.why}.`)
+}
+
+// Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
+// holdings/watchlist. One showing a fresh golden-cross or dip signal gets
+// auto-added to etf_watchlist (source 'AUTO', reason recorded) so it keeps
+// being tracked from then on — no manual curation needed. Never shown to the
+// user directly; it's just the pool candidates are drawn from.
+const CANDIDATE_UNIVERSE = [
+@@@ END
+
+@@@ FILE: src/components/Dashboard.jsx
+@@@ FIND
+      <Navbar subtitle="Notification-only — never places trades" onRefresh={refresh} refreshing={refreshing} />
+      <main>
+        <div className="notice" id="lastUpdated" style={runStale ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}>
+          {lastRun
+            ? <><strong>Last updated {fmtFull(lastRun)}</strong> (Toronto time)
+                {runStale
+                  ? <> · No update since then although one was due: the hourly job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+                  : <span className="muted"> · updates every hour, 9 am to 5 pm on weekdays</span>}</>
+            : 'Not updated yet: prices appear after the first run of the daily job.'}
+        </div>
+        {refreshNote && <div className="notice">{refreshNote}</div>}
+        {regime && (
+          <div className="card">
+            <h2 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+@@@ REPLACE
+      <Navbar subtitle="Notification-only — never places trades" onRefresh={refresh} refreshing={refreshing} />
+      <main>
+        <div className="notice" id="lastUpdated" style={runStale ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}>
+          {lastRun
+            ? <><strong>Last updated {fmtFull(lastRun)}</strong> (Toronto time)
+                {runStale
+                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+                  : <span className="muted"> · updates once each weekday evening, after the close</span>}</>
+            : 'Not updated yet: prices appear after the first run of the daily job.'}
+        </div>
+        {refreshNote && <div className="notice">{refreshNote}</div>}
+        {regime && (
+          <div className="card">
+            <h2 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+@@@ END
+
+@@@ FILE: src/components/PriceChart.jsx
+@@@ FIND
+// Price over the last year with the 50- and 200-day averages (data saved by the job in etf_price_history).
+export default function PriceChart({ points, currency = 'CAD' }) {
+  if (!points || !points.c || points.c.length < 2) return <div className="muted">No chart yet: it appears after the next hourly update.</div>
+  const W = 340, H = 150, P = { l: 4, r: 44, t: 8, b: 18 }
+  const vals = [...points.c, ...points.m50, ...points.m200].filter(v => v != null)
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1
+  const n = points.c.length
+  const x = i => P.l + (i / (n - 1)) * (W - P.l - P.r)
+  const y = v => P.t + (1 - (v - lo) / span) * (H - P.t - P.b)
+@@@ REPLACE
+// Price over the last year with the 50- and 200-day averages (data saved by the job in etf_price_history).
+export default function PriceChart({ points, currency = 'CAD' }) {
+  if (!points || !points.c || points.c.length < 2) return <div className="muted">No chart yet: it appears after the next evening update.</div>
+  const W = 340, H = 150, P = { l: 4, r: 44, t: 8, b: 18 }
+  const vals = [...points.c, ...points.m50, ...points.m200].filter(v => v != null)
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1
+  const n = points.c.length
+  const x = i => P.l + (i / (n - 1)) * (W - P.l - P.r)
+  const y = v => P.t + (1 - (v - lo) / span) * (H - P.t - P.b)
+@@@ END
+
+@@@ FILE: src/lib/signalRules.js
+@@@ FIND
+// Signal rules used by scripts/run-signals.js, kept here so they can be tested on their own
+// (scripts/test-signal-rules.mjs, part of `npm test`).
+//
+// Hysteresis (2026-12-02): the job runs every hour of the trading day on the live price, so a price
+// sitting right at a threshold used to flip in and out of a state and send the same alert again and
+// again. A state is now entered at the threshold but only left once the price is clearly past it.
+
+export const STRETCH_PCT = 10      // enter a dip (LOW) or stretched (HIGH) state at this % from the 200-day MA
+export const STRETCH_EXIT_PCT = 8  // ...and leave it only once back inside this %
+export const TREND_BAND_PCT = 0.25 // the 50-day must cross the 200-day by this % to flip the trend
+
+export function sma(values, n, endIdx) {
+@@@ REPLACE
+// Signal rules used by scripts/run-signals.js, kept here so they can be tested on their own
+// (scripts/test-signal-rules.mjs, part of `npm test`).
+//
+// Hysteresis (2026-12-02): each run prices on the live price (hourly through the trading day when this
+// was written, one evening run since 2026-12-30), so a price sitting right at a threshold used to flip in
+// and out of a state and send the same alert again and again. A state is now entered at the threshold but
+// only left once the price is clearly past it.
+
+export const STRETCH_PCT = 10      // enter a dip (LOW) or stretched (HIGH) state at this % from the 200-day MA
+export const STRETCH_EXIT_PCT = 8  // ...and leave it only once back inside this %
+export const TREND_BAND_PCT = 0.25 // the 50-day must cross the 200-day by this % to flip the trend
+
+export function sma(values, n, endIdx) {
+@@@ END
+
+@@@ FILE: scripts/test-signal-rules.mjs
+@@@ FIND
+// Tests for src/lib/signalRules.js (hysteresis, market regime, FRED parsing). Part of `npm test`.
+import { isRunStale } from '../src/lib/runFreshness.js'
+import { computeIndicators, settleRegime, lastFredValue, STRETCH_PCT, STRETCH_EXIT_PCT } from '../src/lib/signalRules.js'
+let fails = 0
+const ok = (name, cond) => { if (!cond) { fails++; console.log('  FAIL ' + name) } else console.log('  ok   ' + name) }
+
+// 260 flat days at 100, then a last price chosen to sit a given % from the 200-day average.
+const series = (lastPct, ma50Shift = 0) => {
+@@@ REPLACE
+// Tests for src/lib/signalRules.js (hysteresis, market regime, FRED parsing). Part of `npm test`.
+import { isRunStale } from '../src/lib/runFreshness.js'
+import { shouldRun } from '../src/lib/runWindow.js'
+import { computeIndicators, settleRegime, lastFredValue, STRETCH_PCT, STRETCH_EXIT_PCT } from '../src/lib/signalRules.js'
+let fails = 0
+const ok = (name, cond) => { if (!cond) { fails++; console.log('  FAIL ' + name) } else console.log('  ok   ' + name) }
+
+// 260 flat days at 100, then a last price chosen to sit a given % from the 200-day average.
+const series = (lastPct, ma50Shift = 0) => {
+@@@ END
+@@@ FIND
+ok('FRED value back n rows', lastFredValue('DATE,V\n2026-01-01,3.1\n2026-01-03,3.4\n', 1) === 3.1)
+let threw = false; try { lastFredValue('<html>down</html>') } catch { threw = true }
+ok('FRED outage page is an error, not NaN', threw)
+
+// Last-updated banner: Wed 2026-12-02 15:00 UTC (10 am Toronto) etc.
+const at = s => new Date(s)
+ok('fresh after the 14:00 UTC run', !isRunStale('2026-12-02T14:03:00Z', at('2026-12-02T15:20:00Z')))
+ok('stale when the 13:00 run was the last and 14:00 is 90+ min overdue', isRunStale('2026-12-02T13:04:00Z', at('2026-12-02T15:40:00Z')))
+ok('not stale overnight after the 21:30 run', !isRunStale('2026-12-02T21:33:00Z', at('2026-12-03T09:00:00Z')))
+ok('not stale on a weekend after Friday 21:30', !isRunStale('2026-12-04T21:34:00Z', at('2026-12-06T18:00:00Z')))
+ok('stale Monday noon Toronto if nothing since Friday', isRunStale('2026-12-04T21:34:00Z', at('2026-12-07T17:00:00Z')))
+ok('a late-starting run is not stale yet', !isRunStale('2026-12-02T13:04:00Z', at('2026-12-02T15:10:00Z')))
+
+if (fails) { console.log(`\n${fails} signal-rule check(s) failed`); process.exit(1) }
+console.log('\nAll signal-rule checks passed')
+@@@ REPLACE
+ok('FRED value back n rows', lastFredValue('DATE,V\n2026-01-01,3.1\n2026-01-03,3.4\n', 1) === 3.1)
+let threw = false; try { lastFredValue('<html>down</html>') } catch { threw = true }
+ok('FRED outage page is an error, not NaN', threw)
+
+// Last-updated banner: Wed 2026-12-02 15:00 UTC (10 am Toronto) etc.
+const at = s => new Date(s)
+// Which run works (one a day, in the evening since 2026-12-30).
+ok('the evening cron does the work', shouldRun({ schedule: '30 21 * * 1-5' }).run === true)
+ok('an hourly cron skips', shouldRun({ schedule: '0 13-21 * * 1-5' }).run === false)
+ok('any other schedule skips', shouldRun({ schedule: '0 8 1,15 * *' }).run === false)
+ok('extra spaces in the cron still count', shouldRun({ schedule: ' 30  21  * * 1-5 ' }).run === true)
+ok('a manual run does the work', shouldRun({}).run === true)
+ok('no payload at all does the work', shouldRun(null).run === true)
+
+// One run a day, 21:30 UTC on weekdays, with a 6-hour grace.
+ok('not stale during the trading day: nothing is due yet', !isRunStale('2026-12-02T21:33:00Z', at('2026-12-03T15:00:00Z')))
+ok('not stale the next morning after the 21:30 run', !isRunStale('2026-12-02T21:33:00Z', at('2026-12-03T09:00:00Z')))
+ok('a run GitHub started four hours late is not stale yet', !isRunStale('2026-12-01T21:33:00Z', at('2026-12-02T01:00:00Z')))
+ok('an evening run that slipped past midnight still counts', !isRunStale('2026-12-02T01:10:00Z', at('2026-12-02T06:00:00Z')))
+ok('stale when the evening run never came', isRunStale('2026-11-30T21:33:00Z', at('2026-12-02T04:00:00Z')))
+ok('stale Tuesday morning if Monday evening never ran', isRunStale('2026-12-04T21:34:00Z', at('2026-12-08T13:00:00Z')))
+ok('not stale on a weekend after Friday 21:30', !isRunStale('2026-12-04T21:34:00Z', at('2026-12-06T18:00:00Z')))
+ok('not stale Monday afternoon: no weekend run was due', !isRunStale('2026-12-04T21:34:00Z', at('2026-12-07T17:00:00Z')))
+
+if (fails) { console.log(`\n${fails} signal-rule check(s) failed`); process.exit(1) }
+console.log('\nAll signal-rule checks passed')
+@@@ END
+
+@@@ FILE: README.md
+@@@ FIND
+  (imetrobert.github.io/tsx-etf-signal-notifier redirects there)
+- **Login**: shared Supabase Auth account — same email/password as the
+  invoicing app and claims tracker.
+
+## How signals work
+
+The signal job runs hourly through the trading day (weekdays ~9am–5pm
+Toronto) plus a final after-close run, evaluating every ticker in your
+holdings + watchlist:
+
+**Auto-curated watchlist**: alongside holdings/watchlist, the job also scans
+a fixed pool of ~35 diverse, liquid TSX ETFs (`CANDIDATE_UNIVERSE` in
+`scripts/run-signals.js`) spanning broad market, fixed income, sector,
+dividend/factor, and preferred-share categories. One showing a fresh
+golden-cross or dip signal is auto-added to `etf_watchlist`
+@@@ REPLACE
+  (imetrobert.github.io/tsx-etf-signal-notifier redirects there)
+- **Login**: shared Supabase Auth account — same email/password as the
+  invoicing app and claims tracker.
+
+## How signals work
+
+The signal job runs once each weekday evening, after the close (the 21:30 UTC
+run, about 4:30pm EST / 5:30pm EDT), evaluating every ticker in your holdings
++ watchlist:
+
+**Auto-curated watchlist**: alongside holdings/watchlist, the job also scans
+a fixed pool of ~35 diverse, liquid TSX ETFs (`CANDIDATE_UNIVERSE` in
+`scripts/run-signals.js`) spanning broad market, fixed income, sector,
+dividend/factor, and preferred-share categories. One showing a fresh
+golden-cross or dip signal is auto-added to `etf_watchlist`
+@@@ END
+@@@ FIND
+total returns blended with today's value weights, annualized, latest 60 months)
+into `etf_portfolio_stats`. That replaces the planner's generic 10% with one
+measured from what you actually hold — actively managed funds included, since
+their own history already reflects their manager's choices. Funds with no
+Yahoo history can't be measured, so the export reports how much of the
+portfolio's value was. The first figure appears after the next run of the **Daily ETF signals** workflow
+(it runs hourly on weekdays; or use *Run workflow* on it in the Actions tab). Its
+log has a `Portfolio volatility:` line saying what was measured, how much of the
+portfolio's value had history, and which holdings had none — or why it could not
+be measured. `node scripts/test-job.mjs` runs the real job against a simulated
+database and Yahoo and checks that row is written (it also proves the test would
+catch the job forgetting to select the units it weights holdings by).
+
+@@@ REPLACE
+total returns blended with today's value weights, annualized, latest 60 months)
+into `etf_portfolio_stats`. That replaces the planner's generic 10% with one
+measured from what you actually hold — actively managed funds included, since
+their own history already reflects their manager's choices. Funds with no
+Yahoo history can't be measured, so the export reports how much of the
+portfolio's value was. The first figure appears after the next run of the **Daily ETF signals** workflow
+(it works once each weekday evening; or use *Run workflow* on it in the Actions tab). Its
+log has a `Portfolio volatility:` line saying what was measured, how much of the
+portfolio's value had history, and which holdings had none — or why it could not
+be measured. `node scripts/test-job.mjs` runs the real job against a simulated
+database and Yahoo and checks that row is written (it also proves the test would
+catch the job forgetting to select the units it weights holdings by).
+
+@@@ END
+@@@ FIND
+  manually: Actions → "Apply Supabase schema" → Run workflow.
+- **Run signals now**: repo → Actions → "Daily ETF signals" → Run workflow
+  (check "Send a test email" to verify delivery).
+- **Change alert sensitivity**: edit `STRETCH_PCT` (and `STRETCH_EXIT_PCT`, about 2 lower) in
+  `src/lib/signalRules.js` in the GitHub web editor; committing to main is all
+  it takes (the job reads the file fresh each run).
+- **Change schedule**: edit the `cron:` line in
+  `.github/workflows/daily-signals.yml` (UTC time).
+- **Redeploy the site**: happens automatically on any push to main; manual:
+  Actions → "Deploy to GitHub Pages" → Run workflow.
+- **Pages must stay on** Settings → Pages → Source: **GitHub Actions**
+  (switching to "Deploy from a branch" serves raw source = blank page).
+
+## Custom domain (invest.imetrobert.com)
+@@@ REPLACE
+  manually: Actions → "Apply Supabase schema" → Run workflow.
+- **Run signals now**: repo → Actions → "Daily ETF signals" → Run workflow
+  (check "Send a test email" to verify delivery).
+- **Change alert sensitivity**: edit `STRETCH_PCT` (and `STRETCH_EXIT_PCT`, about 2 lower) in
+  `src/lib/signalRules.js` in the GitHub web editor; committing to main is all
+  it takes (the job reads the file fresh each run).
+- **Change schedule**: the workflow still starts on its hourly cron, but only the 21:30 UTC run does
+  the work; every other scheduled run exits at the top of `scripts/run-signals.js` without touching
+  Yahoo or the database (`src/lib/runWindow.js` decides, from the cron string in the event payload, so
+  a late start does not change which run works). To change when it works, edit `EVENING_CRON` there and
+  the matching time in `src/lib/runFreshness.js`; the `cron:` lines in
+  `.github/workflows/daily-signals.yml` only decide when GitHub *starts* a run.
+- **Redeploy the site**: happens automatically on any push to main; manual:
+  Actions → "Deploy to GitHub Pages" → Run workflow.
+- **Pages must stay on** Settings → Pages → Source: **GitHub Actions**
+  (switching to "Deploy from a branch" serves raw source = blank page).
+
+## Custom domain (invest.imetrobert.com)
+@@@ END
+
+@@@ FILE: CLAUDE.md
+@@@ FIND
+## Where things are
+- Signal engine: `scripts/run-signals.js`; thresholds and hysteresis (`STRETCH_PCT`, `STRETCH_EXIT_PCT`, `TREND_BAND_PCT`) and the market-regime rule in `src/lib/signalRules.js` (tested by `scripts/test-signal-rules.mjs`, part of `npm test`)
+- UI: `src/components/*` (Dashboard, Watchlist, SignalHistory, ImportHoldings, Pension, Settings)
+- Holding Details (one-year chart `PriceChart.jsx` from table `etf_price_history`, "Why no alert?" `src/lib/whyNoAlert.js`, mix type) in `HoldingDetails.jsx`; Target mix card `TargetMix.jsx` with `src/lib/assetMix.js` (table `etf_targets`, column `etf_holdings.asset_class`). Tests `scripts/test-insights.mjs` (in `npm test`)
+- Helpers: `src/lib/*` (funds, tickers, holdingsExport, returns, portfolioVol, bellPension)
+- DB: `supabase/schema.sql`; price refresh function `supabase/functions/refresh-prices/`
+- Workflows: `daily-signals.yml` (weekdays, hourly 13–21 UTC + 21:30), `deploy.yml`,
+  `apply-schema.yml` (when schema.sql changes)
+- Tests: `npm test` (holdings import, signal rules, last-updated banner); `node scripts/test-job.mjs` (whole job, simulated)
+
+## Cheap-change guide
+- Step-by-step recipes for the usual edits: `docs/common-edits.md` (open it first).
+- Holdings/watchlist changes: in the app, never in code.
+- Alert sensitivity: edit one constant in `src/lib/signalRules.js` (`STRETCH_PCT`, keep `STRETCH_EXIT_PCT` about 2 below it), run `npm test`, commit to main.
+- Schedule: edit the `cron:` lines in `daily-signals.yml` (UTC).
+- Copy/text: edit the one component; Pages redeploys on push.
+
+If something breaks (red check, failed run, no access): `docs/if-something-breaks.md` (open it first).
+
+Decisions and history (why things are the way they are; read only when asked why or before reversing a decision): `docs/HISTORY.md`.
+
+@@@ REPLACE
+## Where things are
+- Signal engine: `scripts/run-signals.js`; thresholds and hysteresis (`STRETCH_PCT`, `STRETCH_EXIT_PCT`, `TREND_BAND_PCT`) and the market-regime rule in `src/lib/signalRules.js` (tested by `scripts/test-signal-rules.mjs`, part of `npm test`)
+- UI: `src/components/*` (Dashboard, Watchlist, SignalHistory, ImportHoldings, Pension, Settings)
+- Holding Details (one-year chart `PriceChart.jsx` from table `etf_price_history`, "Why no alert?" `src/lib/whyNoAlert.js`, mix type) in `HoldingDetails.jsx`; Target mix card `TargetMix.jsx` with `src/lib/assetMix.js` (table `etf_targets`, column `etf_holdings.asset_class`). Tests `scripts/test-insights.mjs` (in `npm test`)
+- Helpers: `src/lib/*` (funds, tickers, holdingsExport, returns, portfolioVol, bellPension)
+- DB: `supabase/schema.sql`; price refresh function `supabase/functions/refresh-prices/`
+- Workflows: `daily-signals.yml` (starts hourly on weekdays; only the 21:30 UTC run does the work, see `src/lib/runWindow.js`), `deploy.yml`,
+  `apply-schema.yml` (when schema.sql changes)
+- Tests: `npm test` (holdings import, signal rules, last-updated banner); `node scripts/test-job.mjs` (whole job, simulated)
+
+## Cheap-change guide
+- Step-by-step recipes for the usual edits: `docs/common-edits.md` (open it first).
+- Holdings/watchlist changes: in the app, never in code.
+- Alert sensitivity: edit one constant in `src/lib/signalRules.js` (`STRETCH_PCT`, keep `STRETCH_EXIT_PCT` about 2 below it), run `npm test`, commit to main.
+- Schedule: which run works is `EVENING_CRON` in `src/lib/runWindow.js` (UTC), kept in step with
+  `src/lib/runFreshness.js` and the dashboard wording; the `cron:` lines in `daily-signals.yml` only decide
+  when GitHub starts a run, and editing them needs a hand edit (the change-file robot refuses workflow files).
+- Copy/text: edit the one component; Pages redeploys on push.
+
+If something breaks (red check, failed run, no access): `docs/if-something-breaks.md` (open it first).
+
+Decisions and history (why things are the way they are; read only when asked why or before reversing a decision): `docs/HISTORY.md`.
+
+@@@ END
+
+@@@ FILE: docs/common-edits.md
+@@@ FIND
+
+## 3. Add or remove ETFs the daily job scans for new ideas
+`scripts/run-signals.js`: the `CANDIDATE_UNIVERSE` array (Yahoo symbols like `XIC.TO`). A candidate
+with a fresh signal is added to the watchlist automatically.
+
+## 4. Change when the job runs
+`.github/workflows/daily-signals.yml`: the two `cron:` lines (UTC; weekdays 13:00-21:00 hourly and
+21:30). GitHub pauses schedules after 60 days of no repo activity: Actions → Daily ETF signals →
+Enable workflow.
+
+## 5. Turn email alerts on or off
+No code. App → Settings tab toggle (stored in `etf_settings`). Prices still update when off.
+
+## 6. Alert emails stopped
+RUNBOOK.md section "No alert emails". Secrets: `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`,
+@@@ REPLACE
+
+## 3. Add or remove ETFs the daily job scans for new ideas
+`scripts/run-signals.js`: the `CANDIDATE_UNIVERSE` array (Yahoo symbols like `XIC.TO`). A candidate
+with a fresh signal is added to the watchlist automatically.
+
+## 4. Change when the job runs
+`src/lib/runWindow.js`: `EVENING_CRON` (UTC; the 21:30 weekday run, after the close). The workflow still
+starts the job hourly, but every run that is not that one exits at the top of `scripts/run-signals.js`
+before it fetches anything, so there is one check a day. The decision comes from the cron string in the
+event payload, which is why a run GitHub starts hours late still counts as the run it was scheduled to
+be. `src/lib/runFreshness.js` has the same time, for the dashboard's "last updated" warning: keep the two
+in step. The `cron:` lines in `.github/workflows/daily-signals.yml` only decide when GitHub starts a run,
+and editing them needs a hand edit (the change-file robot refuses workflow files).
+GitHub pauses schedules after 60 days of no repo activity: Actions → Daily ETF signals → Enable workflow.
+
+## 5. Turn email alerts on or off
+No code. App → Settings tab toggle (stored in `etf_settings`). Prices still update when off.
+
+## 6. Alert emails stopped
+RUNBOOK.md section "No alert emails". Secrets: `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`,
+@@@ END
+
+@@@ FILE: docs/HISTORY.md
+@@@ FIND
+- Import tab accepts Manulife and Wealthsimple exports and statement PDFs (statementCost.js, wsStatement.js, holdingsExport.js; detects institution; removals never pre-selected for PDFs; new Manulife funds need a ticker). Tests use fake figures only. Cost basis (ACB) gives gain/loss; USD holdings are excluded from CAD totals.
+- Dashboard "Send to retirement planner" exports account-type totals, gain %, income % and measured volatility as JSON (src/lib/plannerExport.js, portfolioVol.js).
+- Security fix 2026-11-14: every etf_ table had an open "any signed-in user" policy next to has_app_access('etf'); the 12 open policies were dropped and schema.sql was rewritten to use has_app_access('etf') only. schema.sql auto-applies on push (apply-schema.yml) and must stay idempotent.
+- Upgraded 2026-11-28 to React 19, Vite 8, pdfjs-dist 6, tesseract.js 7. npm test has one timezone-dependent failure in Toronto time only (passes in UTC and CI).
+- run-signals.js fails with a clear message naming SUPABASE_SERVICE_ROLE_KEY if the key is rejected. Its schedule also keeps the shared Supabase project busy (the claims app has no keep-alive for this reason).
+
+## 2026-12-02: audit fixes
+- Repeat alerts: the job runs hourly on the live price, so a price sitting at the 10% line or a 50/200-day cross flipped in and out and re-sent the same alert. Hysteresis added in `src/lib/signalRules.js`: a dip or stretched state starts at 10% and ends only back inside 8%; the trend flips only when the 50-day crosses the 200-day by 0.25%.
+- False "market regime changed" emails: a gauge whose feed was down counted as calm and could lower the level. Missing data now never lowers it (`settleRegime`), and a FRED or Bank of Canada outage page is an error instead of NaN.
+- Alert emails show the security's own currency (US-listed holdings said CAD).
+- Hourly runs can no longer overlap (concurrency in `daily-signals.yml`).
+- Dashboard: a clear "Last updated <day, date, time> (Toronto time)" banner at the top, which turns into a warning when an hourly run is more than 90 minutes overdue on a weekday (`src/lib/runFreshness.js`).
+@@@ REPLACE
+- Import tab accepts Manulife and Wealthsimple exports and statement PDFs (statementCost.js, wsStatement.js, holdingsExport.js; detects institution; removals never pre-selected for PDFs; new Manulife funds need a ticker). Tests use fake figures only. Cost basis (ACB) gives gain/loss; USD holdings are excluded from CAD totals.
+- Dashboard "Send to retirement planner" exports account-type totals, gain %, income % and measured volatility as JSON (src/lib/plannerExport.js, portfolioVol.js).
+- Security fix 2026-11-14: every etf_ table had an open "any signed-in user" policy next to has_app_access('etf'); the 12 open policies were dropped and schema.sql was rewritten to use has_app_access('etf') only. schema.sql auto-applies on push (apply-schema.yml) and must stay idempotent.
+- Upgraded 2026-11-28 to React 19, Vite 8, pdfjs-dist 6, tesseract.js 7. npm test has one timezone-dependent failure in Toronto time only (passes in UTC and CI).
+- run-signals.js fails with a clear message naming SUPABASE_SERVICE_ROLE_KEY if the key is rejected. Its schedule also keeps the shared Supabase project busy (the claims app has no keep-alive for this reason).
+
+## 2026-12-30: one run a day, in the evening
+- Why: GitHub starts scheduled runs hours late, so an hourly job was reaching Robert hours after the signal it described. He chose a single evening run over an outside trigger, and he does not hand-edit workflow files, so the change had to arrive as one change-file upload with `.github/workflows/` untouched.
+- `src/lib/runWindow.js`: the job itself picks which run works. The workflow still starts it on the hourly cron and on the 21:30 UTC cron; every other scheduled run exits at the top of `scripts/run-signals.js`, before any fetch or write. The cron string comes from the event payload, so a late start (even after midnight UTC) does not change which run works: the evening run works whenever it actually starts, and a late hourly run still skips. A manual run from the Actions tab always works.
+- `src/lib/runFreshness.js`: one scheduled time, weekdays 21:30 UTC, and a 6-hour grace, so ordinary GitHub lateness and an evening run that slips past midnight are not reported as a problem. Dashboard and empty-chart wording now say once each weekday evening. Tests in `scripts/test-signal-rules.mjs` cover the new cases, including the late-start and past-midnight ones.
+- Nothing else changed: the signal rules, hysteresis, dedupe and alert emails are untouched, so a second run cannot repeat an alert. A day's prices are end-of-day figures anyway, so one run reads the same closes the hourly runs did.
+
+## 2026-12-02: audit fixes
+- Repeat alerts: the job runs hourly on the live price, so a price sitting at the 10% line or a 50/200-day cross flipped in and out and re-sent the same alert. Hysteresis added in `src/lib/signalRules.js`: a dip or stretched state starts at 10% and ends only back inside 8%; the trend flips only when the 50-day crosses the 200-day by 0.25%.
+- False "market regime changed" emails: a gauge whose feed was down counted as calm and could lower the level. Missing data now never lowers it (`settleRegime`), and a FRED or Bank of Canada outage page is an error instead of NaN.
+- Alert emails show the security's own currency (US-listed holdings said CAD).
+- Hourly runs can no longer overlap (concurrency in `daily-signals.yml`).
+- Dashboard: a clear "Last updated <day, date, time> (Toronto time)" banner at the top, which turns into a warning when an hourly run is more than 90 minutes overdue on a weekday (`src/lib/runFreshness.js`).
+@@@ END
