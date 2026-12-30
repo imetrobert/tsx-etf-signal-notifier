@@ -14,6 +14,12 @@ invest.imetrobert.com (repo tsx-etf-signal-notifier; NOT etf.imetrobert.com): TS
 - Upgraded 2026-11-28 to React 19, Vite 8, pdfjs-dist 6, tesseract.js 7. npm test has one timezone-dependent failure in Toronto time only (passes in UTC and CI).
 - run-signals.js fails with a clear message naming SUPABASE_SERVICE_ROLE_KEY if the key is rejected. Its schedule also keeps the shared Supabase project busy (the claims app has no keep-alive for this reason).
 
+## 2026-12-30: one run a day, in the evening
+- Why: GitHub starts scheduled runs hours late, so an hourly job was reaching Robert hours after the signal it described. He chose a single evening run over an outside trigger, and he does not hand-edit workflow files, so the change had to arrive as one change-file upload with `.github/workflows/` untouched.
+- `src/lib/runWindow.js`: the job itself picks which run works. The workflow still starts it on the hourly cron and on the 21:30 UTC cron; every other scheduled run exits at the top of `scripts/run-signals.js`, before any fetch or write. The cron string comes from the event payload, so a late start (even after midnight UTC) does not change which run works: the evening run works whenever it actually starts, and a late hourly run still skips. A manual run from the Actions tab always works.
+- `src/lib/runFreshness.js`: one scheduled time, weekdays 21:30 UTC, and a 6-hour grace, so ordinary GitHub lateness and an evening run that slips past midnight are not reported as a problem. Dashboard and empty-chart wording now say once each weekday evening. Tests in `scripts/test-signal-rules.mjs` cover the new cases, including the late-start and past-midnight ones.
+- Nothing else changed: the signal rules, hysteresis, dedupe and alert emails are untouched, so a second run cannot repeat an alert. A day's prices are end-of-day figures anyway, so one run reads the same closes the hourly runs did.
+
 ## 2026-12-02: audit fixes
 - Repeat alerts: the job runs hourly on the live price, so a price sitting at the 10% line or a 50/200-day cross flipped in and out and re-sent the same alert. Hysteresis added in `src/lib/signalRules.js`: a dip or stretched state starts at 10% and ends only back inside 8%; the trend flips only when the 50-day crosses the 200-day by 0.25%.
 - False "market regime changed" emails: a gauge whose feed was down counted as calm and could lower the level. Missing data now never lowers it (`settleRegime`), and a FRED or Bank of Canada outage page is an error instead of NaN.

@@ -9,11 +9,28 @@
 //      EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY,
 //      EMAILJS_PRIVATE_KEY, NOTIFY_EMAIL (optional — email is skipped if absent)
 
+import fs from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { portfolioVolatility, volatilityItems } from '../src/lib/portfolioVol.js'
 import { proxyFor } from '../src/lib/fundProxies.js'
 import { STRETCH_PCT, sma, computeIndicators, settleRegime, lastFredValue, chartPoints } from '../src/lib/signalRules.js'
+import { shouldRun } from '../src/lib/runWindow.js'
 // Thresholds (STRETCH_PCT, STRETCH_EXIT_PCT, TREND_BAND_PCT) live in src/lib/signalRules.js.
+
+// One run a day, in the evening (2026-12-30): the workflow still starts on its hourly cron and on its 21:30 UTC
+// cron, so every run that is not the evening one exits here, before it touches Yahoo or the database. The decision
+// comes from the cron string in the event payload, so GitHub's late starts do not change which run works
+// (src/lib/runWindow.js). A manual run from the Actions tab always does the work.
+{
+  let event = null
+  try { if (process.env.GITHUB_EVENT_PATH) event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) } catch {}
+  const decision = shouldRun(event)
+  if (!decision.run) {
+    console.log(`Skipped: ${decision.why}. Nothing fetched, nothing written; the evening run does the work.`)
+    process.exit(0)
+  }
+  console.log(`Running: ${decision.why}.`)
+}
 
 // Fixed pool of diverse, liquid TSX ETFs the daily job scans in addition to
 // holdings/watchlist. One showing a fresh golden-cross or dip signal gets

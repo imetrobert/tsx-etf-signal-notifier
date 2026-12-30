@@ -296,8 +296,8 @@ export default function Dashboard() {
           {lastRun
             ? <><strong>Last updated {fmtFull(lastRun)}</strong> (Toronto time)
                 {runStale
-                  ? <> · No update since then although one was due: the hourly job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
-                  : <span className="muted"> · updates every hour, 9 am to 5 pm on weekdays</span>}</>
+                  ? <> · No update since then although the evening run was due: the job may have stopped. Check Actions → Daily ETF signals (RUNBOOK.md).</>
+                  : <span className="muted"> · updates once each weekday evening, after the close</span>}</>
             : 'Not updated yet: prices appear after the first run of the daily job.'}
         </div>
         {refreshNote && <div className="notice">{refreshNote}</div>}

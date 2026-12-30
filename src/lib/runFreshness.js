@@ -1,13 +1,15 @@
-// Is the "last updated" time older than it should be? (Dashboard banner, 2026-12-02)
-// The job runs at the top of every hour 13:00-21:00 UTC and at 21:30 UTC on weekdays (daily-signals.yml).
-// Stale = a run was due more than 90 minutes ago (GitHub can start schedules late) and nothing arrived
-// since that run's time. Weekends and nights are never stale. Test: scripts/test-signal-rules.mjs.
+// Is the "last updated" time older than it should be? (Dashboard banner, 2026-12-02; one evening run since 2026-12-30)
+// The job does its work on one run a weekday evening at 21:30 UTC (about 4:30pm EST / 5:30pm EDT), after the TSX
+// close (daily-signals.yml + src/lib/runWindow.js). Stale = that evening's run was due more than GRACE ago and
+// nothing has arrived since. GitHub can start schedules hours late, and an evening run can slip past midnight UTC,
+// so the grace is generous: a warning means the evening update is really missing, not merely running late.
+// Weekends and the rest of the day are never stale. Test: scripts/test-signal-rules.mjs.
 const STEP = 30 * 60 * 1000
-const GRACE = 90 * 60 * 1000
+const GRACE = 6 * 60 * 60 * 1000
 
 function isScheduled(t) {
-  const d = new Date(t), day = d.getUTCDay(), h = d.getUTCHours(), m = d.getUTCMinutes()
-  return day >= 1 && day <= 5 && ((m === 0 && h >= 13 && h <= 21) || (m === 30 && h === 21))
+  const d = new Date(t)
+  return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && d.getUTCHours() === 21 && d.getUTCMinutes() === 30
 }
 
 export function isRunStale(lastIso, now = new Date()) {

@@ -1,9 +1,10 @@
 // Signal rules used by scripts/run-signals.js, kept here so they can be tested on their own
 // (scripts/test-signal-rules.mjs, part of `npm test`).
 //
-// Hysteresis (2026-12-02): the job runs every hour of the trading day on the live price, so a price
-// sitting right at a threshold used to flip in and out of a state and send the same alert again and
-// again. A state is now entered at the threshold but only left once the price is clearly past it.
+// Hysteresis (2026-12-02): each run prices on the live price (hourly through the trading day when this
+// was written, one evening run since 2026-12-30), so a price sitting right at a threshold used to flip in
+// and out of a state and send the same alert again and again. A state is now entered at the threshold but
+// only left once the price is clearly past it.
 
 export const STRETCH_PCT = 10      // enter a dip (LOW) or stretched (HIGH) state at this % from the 200-day MA
 export const STRETCH_EXIT_PCT = 8  // ...and leave it only once back inside this %

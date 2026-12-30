@@ -19,9 +19,14 @@ change. Dedupe goes through `etf_signal_state`; do not remove that.
 with a fresh signal is added to the watchlist automatically.
 
 ## 4. Change when the job runs
-`.github/workflows/daily-signals.yml`: the two `cron:` lines (UTC; weekdays 13:00-21:00 hourly and
-21:30). GitHub pauses schedules after 60 days of no repo activity: Actions → Daily ETF signals →
-Enable workflow.
+`src/lib/runWindow.js`: `EVENING_CRON` (UTC; the 21:30 weekday run, after the close). The workflow still
+starts the job hourly, but every run that is not that one exits at the top of `scripts/run-signals.js`
+before it fetches anything, so there is one check a day. The decision comes from the cron string in the
+event payload, which is why a run GitHub starts hours late still counts as the run it was scheduled to
+be. `src/lib/runFreshness.js` has the same time, for the dashboard's "last updated" warning: keep the two
+in step. The `cron:` lines in `.github/workflows/daily-signals.yml` only decide when GitHub starts a run,
+and editing them needs a hand edit (the change-file robot refuses workflow files).
+GitHub pauses schedules after 60 days of no repo activity: Actions → Daily ETF signals → Enable workflow.
 
 ## 5. Turn email alerts on or off
 No code. App → Settings tab toggle (stored in `etf_settings`). Prices still update when off.

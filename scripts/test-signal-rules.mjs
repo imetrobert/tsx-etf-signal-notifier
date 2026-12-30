@@ -1,5 +1,6 @@
 // Tests for src/lib/signalRules.js (hysteresis, market regime, FRED parsing). Part of `npm test`.
 import { isRunStale } from '../src/lib/runFreshness.js'
+import { shouldRun } from '../src/lib/runWindow.js'
 import { computeIndicators, settleRegime, lastFredValue, STRETCH_PCT, STRETCH_EXIT_PCT } from '../src/lib/signalRules.js'
 let fails = 0
 const ok = (name, cond) => { if (!cond) { fails++; console.log('  FAIL ' + name) } else console.log('  ok   ' + name) }
@@ -43,12 +44,23 @@ ok('FRED outage page is an error, not NaN', threw)
 
 // Last-updated banner: Wed 2026-12-02 15:00 UTC (10 am Toronto) etc.
 const at = s => new Date(s)
-ok('fresh after the 14:00 UTC run', !isRunStale('2026-12-02T14:03:00Z', at('2026-12-02T15:20:00Z')))
-ok('stale when the 13:00 run was the last and 14:00 is 90+ min overdue', isRunStale('2026-12-02T13:04:00Z', at('2026-12-02T15:40:00Z')))
-ok('not stale overnight after the 21:30 run', !isRunStale('2026-12-02T21:33:00Z', at('2026-12-03T09:00:00Z')))
+// Which run works (one a day, in the evening since 2026-12-30).
+ok('the evening cron does the work', shouldRun({ schedule: '30 21 * * 1-5' }).run === true)
+ok('an hourly cron skips', shouldRun({ schedule: '0 13-21 * * 1-5' }).run === false)
+ok('any other schedule skips', shouldRun({ schedule: '0 8 1,15 * *' }).run === false)
+ok('extra spaces in the cron still count', shouldRun({ schedule: ' 30  21  * * 1-5 ' }).run === true)
+ok('a manual run does the work', shouldRun({}).run === true)
+ok('no payload at all does the work', shouldRun(null).run === true)
+
+// One run a day, 21:30 UTC on weekdays, with a 6-hour grace.
+ok('not stale during the trading day: nothing is due yet', !isRunStale('2026-12-02T21:33:00Z', at('2026-12-03T15:00:00Z')))
+ok('not stale the next morning after the 21:30 run', !isRunStale('2026-12-02T21:33:00Z', at('2026-12-03T09:00:00Z')))
+ok('a run GitHub started four hours late is not stale yet', !isRunStale('2026-12-01T21:33:00Z', at('2026-12-02T01:00:00Z')))
+ok('an evening run that slipped past midnight still counts', !isRunStale('2026-12-02T01:10:00Z', at('2026-12-02T06:00:00Z')))
+ok('stale when the evening run never came', isRunStale('2026-11-30T21:33:00Z', at('2026-12-02T04:00:00Z')))
+ok('stale Tuesday morning if Monday evening never ran', isRunStale('2026-12-04T21:34:00Z', at('2026-12-08T13:00:00Z')))
 ok('not stale on a weekend after Friday 21:30', !isRunStale('2026-12-04T21:34:00Z', at('2026-12-06T18:00:00Z')))
-ok('stale Monday noon Toronto if nothing since Friday', isRunStale('2026-12-04T21:34:00Z', at('2026-12-07T17:00:00Z')))
-ok('a late-starting run is not stale yet', !isRunStale('2026-12-02T13:04:00Z', at('2026-12-02T15:10:00Z')))
+ok('not stale Monday afternoon: no weekend run was due', !isRunStale('2026-12-04T21:34:00Z', at('2026-12-07T17:00:00Z')))
 
 if (fails) { console.log(`\n${fails} signal-rule check(s) failed`); process.exit(1) }
 console.log('\nAll signal-rule checks passed')

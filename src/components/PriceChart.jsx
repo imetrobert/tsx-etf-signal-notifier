@@ -1,6 +1,6 @@
 // Price over the last year with the 50- and 200-day averages (data saved by the job in etf_price_history).
 export default function PriceChart({ points, currency = 'CAD' }) {
-  if (!points || !points.c || points.c.length < 2) return <div className="muted">No chart yet: it appears after the next hourly update.</div>
+  if (!points || !points.c || points.c.length < 2) return <div className="muted">No chart yet: it appears after the next evening update.</div>
   const W = 340, H = 150, P = { l: 4, r: 44, t: 8, b: 18 }
   const vals = [...points.c, ...points.m50, ...points.m200].filter(v => v != null)
   const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1

@@ -14,9 +14,9 @@ reasoning and a historical hold-time estimate.
 
 ## How signals work
 
-The signal job runs hourly through the trading day (weekdays ~9am–5pm
-Toronto) plus a final after-close run, evaluating every ticker in your
-holdings + watchlist:
+The signal job runs once each weekday evening, after the close (the 21:30 UTC
+run, about 4:30pm EST / 5:30pm EDT), evaluating every ticker in your holdings
++ watchlist:
 
 **Auto-curated watchlist**: alongside holdings/watchlist, the job also scans
 a fixed pool of ~35 diverse, liquid TSX ETFs (`CANDIDATE_UNIVERSE` in
@@ -149,7 +149,7 @@ measured from what you actually hold — actively managed funds included, since
 their own history already reflects their manager's choices. Funds with no
 Yahoo history can't be measured, so the export reports how much of the
 portfolio's value was. The first figure appears after the next run of the **Daily ETF signals** workflow
-(it runs hourly on weekdays; or use *Run workflow* on it in the Actions tab). Its
+(it works once each weekday evening; or use *Run workflow* on it in the Actions tab). Its
 log has a `Portfolio volatility:` line saying what was measured, how much of the
 portfolio's value had history, and which holdings had none — or why it could not
 be measured. `node scripts/test-job.mjs` runs the real job against a simulated
@@ -297,8 +297,12 @@ rest; the daily job writes via the service-role key.
 - **Change alert sensitivity**: edit `STRETCH_PCT` (and `STRETCH_EXIT_PCT`, about 2 lower) in
   `src/lib/signalRules.js` in the GitHub web editor; committing to main is all
   it takes (the job reads the file fresh each run).
-- **Change schedule**: edit the `cron:` line in
-  `.github/workflows/daily-signals.yml` (UTC time).
+- **Change schedule**: the workflow still starts on its hourly cron, but only the 21:30 UTC run does
+  the work; every other scheduled run exits at the top of `scripts/run-signals.js` without touching
+  Yahoo or the database (`src/lib/runWindow.js` decides, from the cron string in the event payload, so
+  a late start does not change which run works). To change when it works, edit `EVENING_CRON` there and
+  the matching time in `src/lib/runFreshness.js`; the `cron:` lines in
+  `.github/workflows/daily-signals.yml` only decide when GitHub *starts* a run.
 - **Redeploy the site**: happens automatically on any push to main; manual:
   Actions → "Deploy to GitHub Pages" → Run workflow.
 - **Pages must stay on** Settings → Pages → Source: **GitHub Actions**
